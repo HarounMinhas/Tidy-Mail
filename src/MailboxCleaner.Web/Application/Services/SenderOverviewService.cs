@@ -94,7 +94,7 @@ public sealed class SenderOverviewService : ISenderOverviewService
                 || item.Subject.Contains("notification", StringComparison.OrdinalIgnoreCase);
             return new MailItemDto(item.Id, email, name, domain, item.Subject, item.ReceivedAt,
                 item.IsRead, item.HasAttachment, !item.Labels.Contains("INBOX", StringComparer.OrdinalIgnoreCase),
-                ResolvePrimaryFolder(item.Labels, labelsById), newsletter, notification, item.Labels);
+                ResolvePrimaryFolder(item.Labels, labelsById), newsletter, notification, item.Labels, item.SizeEstimate);
         }).ToList();
     }
 
