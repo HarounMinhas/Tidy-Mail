@@ -1,790 +1,470 @@
-<h2>Sender overview</h2>
+@using MailboxCleaner.Web.Application.Cleanup
+@using MailboxCleaner.Web.Infrastructure.Google
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 
-<div class="card mb-3">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <span>Filters</span>
-        <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleFilterPanel">@(showFilters ? "Hide" : "Show") filters</button>
-    </div>
-    @if (showFilters)
+<div class="tm-results">
+    @if (SenderDetail)
     {
-        <div class="card-body">
-            <div class="row g-3 align-items-end">
-                <div class="col-md-4">
-                    <label class="form-label">Search sender</label>
-                    <input class="form-control" @bind="SearchTerm" @bind:event="oninput" placeholder="Search by name or email" />
+        <button type="button" class="tm-text-button mb-3" @onclick="OnBackToSenders">← Back to senders</button>
+        <div class="tm-sender-heading"><span class="tm-sender-avatar">@Initial(SenderName)</span><div><h2>Sender details: @SenderName</h2><p class="tm-subtitle">@InitialSenderFilter</p></div></div>
+        @if (!isLoading)
+        {
+            <div class="tm-stats-grid tm-sender-stats">
+                <div class="tm-stat-card"><span class="tm-stat-label"><TmIcon Name="mail" /> Total emails</span><strong>@senderMessages.Count.ToString("N0")</strong><span>From this sender</span></div>
+                <div class="tm-stat-card"><span class="tm-stat-label"><TmIcon Name="mail" /> Unread</span><strong>@senderMessages.Count(m => !m.IsRead)</strong><span>Read status</span></div>
+                <div class="tm-stat-card"><span class="tm-stat-label"><TmIcon Name="calendar" /> Oldest email</span><strong>@Date(senderMessages.Select(m => m.ReceivedAt).Min())</strong></div>
+                <div class="tm-stat-card"><span class="tm-stat-label"><TmIcon Name="calendar" /> Newest email</span><strong>@Date(senderMessages.Select(m => m.ReceivedAt).Max())</strong></div>
+                <div class="tm-stat-card"><span class="tm-stat-label"><TmIcon Name="attachment" /> With attachments</span><strong>@senderMessages.Count(m => m.HasAttachment)</strong></div>
+            </div>
+        }
+    }
+
+    <section class="tm-panel tm-filter-panel">
+        <div class="tm-panel-heading"><h2>Filter emails</h2><button type="button" class="tm-text-button" @onclick="() => showFilters = !showFilters">@(showFilters ? "Hide filters" : "Show filters")</button></div>
+        @if (showFilters)
+        {
+            <fieldset disabled="@actionInProgress" class="tm-filter-fields">
+                <div class="tm-filter-grid">
+                    <div><label class="form-label" for="tm-sender-filter">Sender</label><input class="form-control" id="tm-sender-filter" placeholder="Name or email" @bind="searchTerm" @bind:event="oninput" disabled="@SenderDetail" /></div>
+                    <div><label class="form-label" for="tm-domain-filter">Domain</label><input class="form-control" id="tm-domain-filter" placeholder="example.com" @bind="domainFilter" @bind:event="oninput" /></div>
+                    <div><label class="form-label" for="tm-status-filter">Read status</label><select id="tm-status-filter" class="form-select" @bind="messageStatusFilter"><option value="">Any</option><option value="read">Read</option><option value="unread">Unread</option></select></div>
+                    <div><label class="form-label" for="tm-age-filter">Older than</label><select id="tm-age-filter" class="form-select" @bind="ageFilter"><option value="">Any</option><option value="6m">6 months</option><option value="1y">1 year</option></select></div>
+                    <div><label class="form-label" for="tm-attachment-filter">Has attachment</label><select id="tm-attachment-filter" class="form-select" @bind="attachmentFilterValue"><option value="">Any</option><option value="true">With attachment</option><option value="false">No attachment</option></select></div>
+                    <div><label class="form-label" for="tm-label-filter">Gmail label</label><select id="tm-label-filter" class="form-select" @bind="gmailLabelFilter"><option value="">Any</option>@foreach (var label in existingLabels) { <option value="@label.Id">@label.Name</option> }</select></div>
+                    <div><label class="form-label" for="tm-folder-filter">Folder</label><select id="tm-folder-filter" class="form-select" @bind="folderFilter"><option value="">Any</option>@foreach (var folder in ExistingFolders) { <option value="@folder">@folder</option> }</select></div>
+                    <div><label class="form-label" for="tm-keyword-filter">Subject / keyword</label><input id="tm-keyword-filter" class="form-control" placeholder="Search metadata" @bind="messageQuery" @bind:event="oninput" /></div>
                 </div>
-                <div class="col-md-2">
-                    <label class="form-label">Domain</label>
-                    <input class="form-control" list="domain-options" @bind="DomainFilter" @bind:event="oninput" />
-                    <datalist id="domain-options">
-                        @foreach (var domain in availableDomains)
-                        {
-                            <option value="@domain"></option>
-                        }
-                    </datalist>
+                <div class="tm-chip-row mt-3">
+                    <label class="tm-chip"><input type="checkbox" @bind="newsletterOnly" /> Likely newsletters</label>
+                    <label class="tm-chip"><input type="checkbox" @bind="noreplyOnly" /> No-reply senders</label>
+                    <label class="tm-chip"><input type="checkbox" @bind="notificationOnly" /> Notifications</label>
                 </div>
-                <div class="col-md-2">
-                    <label class="form-label">Status</label>
-                    <select class="form-select" @bind="MessageStatusFilter">
-                        <option value="">All</option>
-                        <option value="Unread">Unread</option>
-                        <option value="Read">Read</option>
-                    </select>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">Folder</label>
-                    <select class="form-select" @bind="FolderFilter">
-                        <option value="">All</option>
-                        @foreach (var folder in ExistingFolders)
-                        {
-                            <option value="@folder">@folder</option>
-                        }
-                    </select>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">Attachments</label>
-                    <select class="form-select" @bind="AttachmentFilterValue">
-                        <option value="">All</option>
-                        <option value="true">With attachment</option>
-                        <option value="false">No attachment</option>
-                    </select>
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">Age</label>
-                    <select class="form-select" @bind="AgeFilter">
-                        <option value="">Any age</option>
-                        <option value="6m">Older than 6 months</option>
-                        <option value="1y">Older than 1 year</option>
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label">Gmail label</label>
-                    <select class="form-select" @bind="GmailLabelFilter">
-                        <option value="">All labels</option>
-                        @foreach (var label in existingLabels)
-                        {
-                            <option value="@label.Id">@label.Name</option>
-                        }
-                    </select>
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label">Autocomplete sender/keyword</label>
-                    <input class="form-control" list="message-query-options" @bind="MessageQuery" @bind:event="oninput" placeholder="Search sender or keyword" />
-                    <datalist id="message-query-options">
-                        @foreach (var suggestion in querySuggestions)
-                        {
-                            <option value="@suggestion"></option>
-                        }
-                    </datalist>
-                </div>
-                <div class="col-md-2">
-                    <div class="form-check mt-4">
-                        <input class="form-check-input" type="checkbox" id="noreplyOnly" @bind="NoreplyOnly" />
-                        <label class="form-check-label" for="noreplyOnly">Noreply only</label>
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div class="form-check mt-4">
-                        <input class="form-check-input" type="checkbox" id="newsletterOnly" @bind="NewsletterOnly" />
-                        <label class="form-check-label" for="newsletterOnly">Likely newsletters only</label>
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div class="form-check mt-4">
-                        <input class="form-check-input" type="checkbox" id="notificationOnly" @bind="NotificationOnly" />
-                        <label class="form-check-label" for="notificationOnly">Notifications only</label>
-                    </div>
+                <div class="tm-filter-footer"><button type="button" class="tm-text-button" @onclick="ClearFilters">Clear all filters</button><button type="button" class="btn btn-primary" @onclick="ApplyFilters">Apply filters</button></div>
+            </fieldset>
+        }
+        @if (appliedFilters.Count > 0 || !string.IsNullOrWhiteSpace(SuggestedSelectionTitle))
+        {
+            <div class="tm-chip-row tm-applied-filters"><strong class="small">Applied filters</strong>
+                @if (SenderDetail) { <span class="tm-chip">Exact sender: @InitialSenderFilter</span> }
+                @if (!string.IsNullOrWhiteSpace(SuggestedSelectionTitle)) { <span class="tm-chip">Suggestion: @SuggestedSelectionTitle</span> }
+                @foreach (var chip in appliedFilters)
+                {
+                    <span class="tm-chip">@chip.Text <button type="button" disabled="@actionInProgress" aria-label="@("Remove " + chip.Text)" @onclick="() => RemoveFilter(chip.Key)">×</button></span>
+                }
+            </div>
+        }
+    </section>
+
+    @if (isLoading)
+    {
+        <div class="tm-panel tm-loading" role="status"><span class="spinner-border spinner-border-sm"></span>@progressMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="alert alert-danger" role="alert">@errorMessage
+            @if (NeedsGmailReconnect) { <a href="/auth/login" class="btn btn-outline-primary btn-sm" data-enhance-nav="false">Reconnect Google account</a> }
+        </div>
+    }
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="alert alert-success" role="status">@successMessage</div>
+    }
+    @if (requiresRefresh)
+    {
+        <div class="alert alert-warning" role="alert">The mailbox snapshot needs to be refreshed before another write action can be performed. Use Rescan mailbox in the top bar.</div>
+    }
+    @if (!isLoading)
+    {
+        <section class="tm-panel tm-results-list">
+            <div class="tm-selection-bar">
+                <div class="tm-selection-count"><strong>@matchingRows.Count.ToString("N0") emails matched</strong><div class="small text-muted">@engine.SelectedMessageIds.Count.ToString("N0") selected</div></div>
+                <div class="tm-action-toolbar" aria-label="Bulk actions">
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(!CanOpenAction)" @onclick="OpenChooser"><TmIcon Name="eye" /> Preview action</button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(!CanOpenAction)" @onclick="() => OpenActionPane(MailBulkAction.Archive)"><TmIcon Name="archive" /> Archive</button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(!CanOpenAction)" @onclick="() => OpenActionPane(MailBulkAction.MarkRead)"><TmIcon Name="mail" /> Mark as read</button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(!CanOpenAction)" @onclick="() => OpenActionPane(MailBulkAction.Move)"><TmIcon Name="label" /> Move to label</button>
+                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@(!CanOpenAction)" @onclick="() => OpenActionPane(MailBulkAction.Delete)"><TmIcon Name="trash" /> Move to Trash</button>
                 </div>
             </div>
-        </div>
+            <div class="tm-selection-tools">
+                <button type="button" class="tm-text-button" disabled="@(actionInProgress || matchingRows.Count == 0)" @onclick="SelectAllMatching">Select all matching filter</button>
+                <button type="button" class="tm-text-button" disabled="@(actionInProgress || engine.SelectedMessageIds.Count == 0)" @onclick="ClearSelection">Clear selection</button>
+                <div class="tm-sort"><label class="small" for="tm-sort">Sort by</label><select id="tm-sort" class="form-select" @bind="sort" @bind:after="SortRows"><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="sender">Sender</option><option value="subject">Subject</option><option value="unread">Unread first</option><option value="size">Largest first</option></select></div>
+            </div>
+            @if (HiddenSelectedCount > 0)
+            {
+                <div class="alert alert-warning mt-2">@HiddenSelectedCount selected emails are outside the current filters. They stay selected until cleared and require explicit acknowledgement in the preview.</div>
+            }
+            <div class="tm-table-scroll mt-2">
+                <table class="tm-table tm-results-table">
+                    <thead><tr><th><input type="checkbox" aria-label="Select emails on this page" checked="@PageSelected" disabled="@(actionInProgress || PageRows.Count == 0)" @onchange="TogglePage" /></th>@if (!SenderDetail) { <th>From</th> }<th>Subject</th><th>Received</th><th>Read status</th><th>Labels</th><th>Size</th></tr></thead>
+                    <tbody>
+                    @foreach (var message in PageRows)
+                    {
+                        <tr @key="message.Id" class="@(!message.IsRead ? "tm-unread-row" : "")">
+                            <td><input type="checkbox" aria-label="@("Select " + message.Subject)" checked="@engine.SelectedMessageIds.Contains(message.Id)" disabled="@actionInProgress" @onchange="args => ToggleMessage(message.Id, args)" /></td>
+                            @if (!SenderDetail)
+                            {
+                                <td><div class="tm-sender-cell"><span class="tm-sender-avatar">@Initial(message.SenderName)</span><div><strong>@message.SenderName</strong><small>@message.SenderEmail</small></div></div></td>
+                            }
+                            <td class="tm-col-subject">@message.Subject @if (message.HasAttachment) { <TmIcon Name="attachment" /> }</td>
+                            <td class="tm-col-date">@Date(message.ReceivedAt)<small>@message.ReceivedAt?.ToLocalTime().ToString("HH:mm")</small></td>
+                            <td><span class="tm-status-label @(!message.IsRead ? "is-unread" : "")">@(message.IsRead ? "Read" : "Unread")</span></td>
+                            <td><span class="tm-label-pill">@message.Folder</span></td><td>@Size(message.SizeEstimate)</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (matchingRows.Count == 0) { <div class="tm-empty">No emails match these filters. Change or clear the filters.</div> }
+            </div>
+            <div class="tm-pagination"><label for="tm-rows-per-page">Rows per page:</label><select class="form-select" id="tm-rows-per-page" @bind="rowsPerPage" @bind:after="ResetPage"><option value="10">10</option><option value="25">25</option><option value="50">50</option></select><span>@(matchingRows.Count == 0 ? "0" : $"{page * rowsPerPage + 1}–{Math.Min((page + 1) * rowsPerPage, matchingRows.Count)}") of @matchingRows.Count.ToString("N0")</span><button class="btn btn-outline-secondary btn-sm" disabled="@(page == 0)" @onclick="() => ChangePage(-1)" aria-label="Previous page">‹</button><span class="tm-page-index">@(page + 1)</span><button class="btn btn-outline-secondary btn-sm" disabled="@((page + 1) * rowsPerPage >= matchingRows.Count)" @onclick="() => ChangePage(1)" aria-label="Next page">›</button></div>
+        </section>
     }
 </div>
 
-@if (isLoading)
+@if (showDialog)
 {
-    <div class="alert alert-info"><span class="spinner-border spinner-border-sm me-2"></span>@progressMessage</div>
-}
-@if (!string.IsNullOrWhiteSpace(SuggestedSelectionTitle) && suggestedSelectionCount > 0)
-{
-    <div class="alert alert-info" role="status">
-        <strong>Review: @SuggestedSelectionTitle</strong> — @suggestedSelectionCount messages selected.
-        No action has been chosen or performed. Inspect the selection below and explicitly choose an action if desired.
-    </div>
-}
-@if (!string.IsNullOrWhiteSpace(successMessage))
-{
-    <div class="alert alert-success">@successMessage</div>
-}
-@if (!string.IsNullOrWhiteSpace(errorMessage))
-{
-    <div class="alert alert-danger">@errorMessage
-        @if (NeedsGmailReconnect)
+    <dialog class="tm-dialog tm-native-dialog" @ref="dialogElement" aria-labelledby="tm-action-title" @onkeydown="OnDialogKey">
+        <div class="tm-dialog-header"><div><h2 id="tm-action-title">@(pendingAction.HasValue ? $"Preview: {ActionName(pendingAction.Value)}" : "Choose a cleanup action")</h2><p>Review before anything changes in Gmail.</p></div><button type="button" class="tm-dialog-close" aria-label="Close preview" disabled="@actionInProgress" @onclick="CancelAction">×</button></div>
+        @if (pendingAction is null)
         {
-            <div class="mt-2"><a href="/auth/login" class="btn btn-sm btn-outline-primary">Reconnect Google account</a></div>
-        }
-    </div>
-}
-@if (lastActionResult is not null)
-{
-    <div class="alert @(lastActionResult.RequiresReconciliation ? "alert-warning" : "alert-success")" role="status">
-        <strong>Last Gmail action: @lastActionKind</strong> —
-        Gmail acknowledged @lastActionResult.TotalSucceeded of @lastActionResult.TotalRequested messages;
-        @lastActionResult.TotalFailed rejected, @lastActionResult.TotalUnknown uncertain.
-        @if (lastActionResult.CacheUpdateFailed)
-        {
-            <div>The local metadata update failed. Gmail accepted the action; check the refreshed mailbox before trying again.</div>
-        }
-        @if (lastActionResult.TotalUnknown > 0)
-        {
-            <div><strong>Do not retry uncertain messages yet:</strong> the request may have reached Gmail. Review the refreshed mailbox first.</div>
-        }
-        @if (lastActionResult.TotalFailed > 0)
-        {
-            <button type="button" class="btn btn-sm btn-outline-dark mt-2" disabled="@(actionInProgress || !canRetryRejected)" @onclick="ReviewRejectedMessages">
-                Select @lastActionResult.TotalFailed rejected messages for a new preview
-            </button>
-        }
-        @if (lastActionResult.ErrorMessages.Count > 0)
-        {
-            <div class="small mt-2">@string.Join(" | ", lastActionResult.ErrorMessages.Take(3))</div>
-        }
-    </div>
-}
-@if (!isLoading && !filteredSenders.Any())
-{
-    <div class="alert alert-warning">No senders found.</div>
-}
-else if (!isLoading)
-{
-    <div class="mb-3 d-flex flex-wrap align-items-center gap-2">
-        <span class="text-muted">Selected messages: @engine.SelectedMessageIds.Count (@HiddenSelectedCount hidden by the current filters). Selecting a sender selects only its currently visible messages.</span>
-        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@actionInProgress" @onclick="SelectVisible">Select visible</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(actionInProgress || engine.SelectedMessageIds.Count == 0)" @onclick="ClearSelection">Clear selection</button>
-    </div>
-    @if (HiddenSelectedCount > 0)
-    {
-        <div class="alert alert-warning">You have @HiddenSelectedCount selected messages hidden by active filters. Any bulk action includes these messages unless you clear the selection.</div>
-    }
-    <div class="row g-2 mb-3"><div class="col-md-3"><select class="form-select" @bind="SortField"><option value="Count">Message count</option><option value="Name">Sender name</option><option value="Email">Email</option><option value="Newest">Newest message</option><option value="Oldest">Oldest message</option></select></div><div class="col-md-2"><select class="form-select" @bind="SortDirection"><option value="Desc">Descending</option><option value="Asc">Ascending</option></select></div></div>
-
-    @foreach (var sender in filteredSenders)
-    {
-        var senderMessages = filteredBySender.TryGetValue(sender.Email, out var rows)
-            ? rows
-            : new List<MailItemDto>();
-        if (!senderMessages.Any())
-        {
-            continue;
-        }
-
-        var senderExpanded = engine.ExpandedSenders.Contains(sender.Email);
-        <div class="card mb-2">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <div class="d-flex align-items-center gap-2">
-                    <input type="checkbox" checked="@engine.IsSenderFullySelected(sender.Email, senderMessages.Select(m => m.Id).ToList())" @onchange="(args) => ToggleSenderSelection(sender.Email, args)" />
-                    <button class="btn btn-sm btn-link text-decoration-none" @onclick="() => ToggleSender(sender.Email)">
-                        @sender.Name (@sender.Email) - @senderMessages.Count mails
-                    </button>
-                </div>
-                <span class="badge text-bg-secondary">@sender.Count total</span>
+            <p><strong>@engine.SelectedMessageIds.Count.ToString("N0") emails selected</strong></p>
+            <div class="tm-actions-grid">
+                @foreach (var action in ActionChoices)
+                {
+                    <button type="button" class="btn btn-outline-primary" @onclick="() => OpenActionPane(action)">@ActionName(action)</button>
+                }
             </div>
-            @if (senderExpanded)
-            {
-                <div class="card-body p-0">
-                    <table class="table table-sm table-striped mb-0">
-                        <thead>
-                            <tr>
-                                <th></th>
-                                <th>Title</th>
-                                <th>Received</th>
-                                <th>Attachment</th>
-                                <th>Status</th>
-                                <th>Folder</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var message in senderMessages)
-                            {
-                                <tr>
-                                    <td>
-                                        <input type="checkbox" checked="@engine.SelectedMessageIds.Contains(message.Id)" @onchange="(args) => ToggleMessageSelection(message.Id, args)" />
-                                    </td>
-                                    <td>@message.Subject</td>
-                                    <td>@(message.ReceivedAt?.ToString("yyyy-MM-dd") ?? "Unknown")</td>
-                                    <td>@(message.HasAttachment ? "Yes" : "No")</td>
-                                    <td>@(message.IsRead ? "Read" : "Unread")</td>
-                                    <td>@message.Folder</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
+            <div class="tm-dialog-footer"><button class="btn btn-outline-secondary" @onclick="CancelAction">Cancel</button></div>
+        }
+        else
+        {
+            <div class="tm-dialog-action-description"><span class="tm-suggestion-icon"><TmIcon Name="@ActionIcon(pendingAction.Value)" /></span><div><strong>@ActionName(pendingAction.Value)</strong><p class="tm-hint">@ActionDescription(pendingAction.Value)</p></div></div>
+            <div class="tm-dialog-summary">
+                <div><span>Affected emails</span><strong class="tm-preview-number">@previewMessages.Count.ToString("N0")</strong><span>Selected messages</span></div>
+                <div><strong>Top affected senders</strong>@foreach (var sender in previewSenders) { <div class="tm-preview-sender"><span>@sender.Email</span><b>@sender.Count.ToString("N0")</b></div> }</div>
+                <div><strong>Filters applied</strong>
+                    @if (previewFilters.Count == 0) { <span>No active filters</span> }
+                    @foreach (var filter in previewFilters) { <div class="small">@filter</div> }
                 </div>
-            }
-        </div>
-    }
-
-    <div class="card mt-4">
-        <div class="card-header">Bulk actions</div>
-        <div class="card-body d-flex flex-wrap gap-2">
-            <button class="btn btn-outline-danger" disabled="@(engine.SelectedMessageIds.Count == 0 || actionInProgress)" @onclick="() => OpenActionPane(MailBulkAction.Delete)">Move to trash</button>
-            <button class="btn btn-outline-primary" disabled="@(engine.SelectedMessageIds.Count == 0 || actionInProgress)" @onclick="() => OpenActionPane(MailBulkAction.Archive)">Archive</button>
-            <button class="btn btn-outline-secondary" disabled="@(engine.SelectedMessageIds.Count == 0 || actionInProgress)" @onclick="() => OpenActionPane(MailBulkAction.MarkRead)">Mark as read</button>
-            <button class="btn btn-outline-secondary" disabled="@(engine.SelectedMessageIds.Count == 0 || actionInProgress)" @onclick="() => OpenActionPane(MailBulkAction.MarkUnread)">Mark as unread</button>
-            <button class="btn btn-outline-warning" disabled="@(engine.SelectedMessageIds.Count == 0 || actionInProgress)" @onclick="() => OpenActionPane(MailBulkAction.Move)">Move to label</button>
-            <button class="btn btn-outline-success" disabled="@(engine.SelectedMessageIds.Count == 0 || actionInProgress)" @onclick="() => OpenActionPane(MailBulkAction.AddLabel)">Add label (keep existing)</button>
-        </div>
-    </div>
-}
-
-@if (showActionPane && pendingAction.HasValue)
-{
-    <div class="card mt-3 border-warning">
-        <div class="card-header">Confirm action</div>
-        <div class="card-body">
-            <p>You are about to apply <strong>@pendingAction</strong> to <strong>@actionPreview?.SelectedCount</strong> selected messages.</p>
-            @if (HiddenSelectedCount > 0)
+            </div>
+            @if (pendingAction is MailBulkAction.Move or MailBulkAction.AddLabel)
             {
-                <div class="alert alert-warning">This action includes @HiddenSelectedCount messages not currently visible under your filters.</div>
-                <div class="form-check mb-3">
-                    <input class="form-check-input" type="checkbox" id="ackHidden" @bind="acknowledgesHiddenSelection" />
-                    <label class="form-check-label" for="ackHidden">Include these hidden selected messages in the action.</label>
+                <div class="tm-label-tabs" aria-label="Choose label destination">
+                    <button type="button" class="@(!useNewLabel ? "is-active" : "")" disabled="@actionInProgress" @onclick="() => SetLabelMode(false)">Existing labels</button>
+                    <button type="button" class="@(useNewLabel ? "is-active" : "")" disabled="@actionInProgress" @onclick="() => SetLabelMode(true)">Create new label</button>
                 </div>
-            }
-            @if (pendingAction == MailBulkAction.Delete)
-            {
-                <div class="alert alert-warning">The selected messages will be moved to Gmail Trash. Check the sender and subject examples below before confirming.</div>
-                @if (RequiresExtraConfirmation)
+                @if (useNewLabel)
                 {
-                    <div class="alert alert-danger">This selection includes unread, recent, starred or important messages. Review carefully before moving them to Trash.</div>
-                    <div class="form-check mb-3">
-                        <input class="form-check-input" type="checkbox" id="ackRisk" @bind="acknowledgesRisk" />
-                        <label class="form-check-label" for="ackRisk">I reviewed the potentially important messages and confirm this action.</label>
-                    </div>
-                }
-            }
-            <p class="mb-1"><strong>Affected senders</strong></p>
-            <ul>
-                @foreach (var sender in previewMessages.GroupBy(m => m.SenderEmail, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Take(5))
-                {
-                    <li>@sender.Key — @sender.Count() messages</li>
-                }
-            </ul>
-            <p class="mb-1"><strong>Sample messages (up to 10)</strong></p>
-            <ul>
-                @foreach (var message in previewMessages.Take(10))
-                {
-                    <li>@message.SenderEmail — @message.Subject</li>
-                }
-            </ul>
-
-            @if (pendingAction == MailBulkAction.Move || pendingAction == MailBulkAction.AddLabel)
-            {
-                @if (pendingAction == MailBulkAction.Move)
-                {
-                    <div class="alert alert-warning">Move to label removes the INBOX label and all other custom labels from selected messages. Read/unread, starred and important flags remain unchanged. To keep other labels, choose <strong>Add label</strong> instead.</div>
+                    <label class="form-label" for="tm-new-label">New label name</label><input id="tm-new-label" class="form-control" @bind="newFolderName" @bind:event="oninput" placeholder="Enter label name" disabled="@actionInProgress" />
                 }
                 else
                 {
-                    <div class="alert alert-info">Add label preserves the INBOX label and all existing labels. It does not archive or move the selected messages.</div>
+                    <div class="tm-label-picker">
+                        @foreach (var label in MoveDestinationLabels)
+                        {
+                            <label><input type="radio" name="tm-destination" value="@label.Id" checked="@(selectedDestinationLabelId == label.Id)" disabled="@actionInProgress" @onchange="() => selectedDestinationLabelId = label.Id" /><TmIcon Name="label" /> @label.Name</label>
+                        }
+                        @if (MoveDestinationLabels.Count == 0) { <div class="tm-empty">No custom Gmail labels. Create a new label instead.</div> }
+                    </div>
                 }
-                <div class="row g-2 align-items-end">
-                    <div class="col-md-6">
-                        <label class="form-label">Destination Gmail label</label>
-                        <select class="form-select" @bind="selectedDestinationLabelId" disabled="@(!MoveDestinationLabels.Any())">
-                            <option value="">-- Select a destination label --</option>
-                            @if (!MoveDestinationLabels.Any())
-                            {
-                                <option value="">No user labels available</option>
-                            }
-                            @foreach (var label in MoveDestinationLabels)
-                            {
-                                <option value="@label.Id">@label.Name</option>
-                            }
-                        </select>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label">Or create a new Gmail label</label>
-                        <input class="form-control" @bind="newFolderName" placeholder="Enter folder name" />
-                    </div>
-                </div>
-                <p class="small text-muted mt-2">Chosen target: @(string.IsNullOrWhiteSpace(newFolderName)
-                    ? MoveDestinationLabels.FirstOrDefault(l => l.Id == selectedDestinationLabelId)?.Name ?? "None selected"
-                    : $"New label: {newFolderName}").</p>
+                <p class="tm-hint mt-2">Gmail labels are updated only after you confirm.</p>
             }
-
-            <div class="mt-3 d-flex gap-2">
-                <button class="btn btn-success" disabled="@(!CanConfirmAction)" @onclick="ConfirmAction">@(actionInProgress ? "Working…" : "Confirm")</button>
+            <h3 class="h6 mt-3">Sample of affected emails (@Math.Min(5, previewMessages.Count) of @previewMessages.Count.ToString("N0"))</h3>
+            <div class="tm-table-scroll"><table class="tm-table"><thead><tr><th>From</th><th>Subject</th><th>Received</th><th>Size estimate</th></tr></thead><tbody>
+                @foreach (var message in previewMessages.Take(5))
+                {
+                    <tr><td><strong>@message.SenderName</strong><small>@message.SenderEmail</small></td><td>@message.Subject</td><td>@Date(message.ReceivedAt)</td><td>@Size(message.SizeEstimate)</td></tr>
+                }
+            </tbody></table></div>
+            <div class="alert alert-warning mt-3"><TmIcon Name="info" /> Nothing will happen until you confirm.</div>
+            @if (HiddenSelectedCount > 0)
+            {
+                <label class="tm-confirm-warning"><input type="checkbox" @bind="acknowledgesHiddenSelection" disabled="@actionInProgress" /> Include @HiddenSelectedCount selected emails outside the active filters.</label>
+            }
+            @if (RequiresExtraConfirmation)
+            {
+                <label class="tm-confirm-warning"><input type="checkbox" @bind="acknowledgesRisk" disabled="@actionInProgress" /> I reviewed the potentially important messages. This selection contains unread, recent, starred or important emails.</label>
+            }
+            <div class="tm-dialog-footer">
                 <button class="btn btn-outline-secondary" disabled="@actionInProgress" @onclick="CancelAction">Cancel</button>
+                <button class="btn @(pendingAction == MailBulkAction.Delete ? "btn-danger" : "btn-primary")" disabled="@(!CanConfirmAction)" @onclick="ConfirmAction">@(actionInProgress ? "Working…" : "Confirm action")</button>
             </div>
-        </div>
-    </div>
+        }
+    </dialog>
 }
 
 @code {
-    private bool isLoading = true;
-    private bool showFilters = true;
-    private string searchTerm = string.Empty;
-    private string domainFilter = string.Empty;
-    private bool noreplyOnly;
-
-    private List<SenderStatDto> allSenders = new();
-    private List<SenderStatDto> filteredSenders = new();
-    private List<string> availableDomains = new();
-
-    private IReadOnlyCollection<MailItemDto> allMessages = Array.Empty<MailItemDto>();
-    private IReadOnlyCollection<MailItemDto> filteredMessages = Array.Empty<MailItemDto>();
-    private Dictionary<string, List<MailItemDto>> filteredBySender = new(StringComparer.OrdinalIgnoreCase);
-    private HashSet<string> visibleMessageIds = new(StringComparer.OrdinalIgnoreCase);
-    private List<string> querySuggestions = new();
-
-    private string messageQuery = string.Empty;
-    private string messageStatusFilter = string.Empty;
-    private string folderFilter = string.Empty;
-    private string attachmentFilterValue = string.Empty;
-    private string ageFilter = string.Empty;
-    private string gmailLabelFilter = string.Empty;
-    private bool newsletterOnly;
-    private bool notificationOnly;
-
-    private MailManagementEngine engine = new(Array.Empty<MailItemDto>());
-
-    private bool showActionPane;
-    private MailBulkAction? pendingAction;
-    private ActionPreview? actionPreview;
-    private List<MailItemDto> previewMessages = new();
-    private bool acknowledgesRisk;
-    private bool acknowledgesHiddenSelection;
-    [Parameter] public EventCallback OnMailboxChanged { get; set; }
+    [Parameter] public string? InitialSenderFilter { get; set; }
+    [Parameter] public string? InitialDomainFilter { get; set; }
+    [Parameter] public bool SenderDetail { get; set; }
     [Parameter] public IReadOnlyCollection<string> InitialSelectedMessageIds { get; set; } = Array.Empty<string>();
     [Parameter] public string? SuggestedSelectionTitle { get; set; }
-    private int suggestedSelectionCount;
-    private string selectedDestinationLabelId = string.Empty;
-    private string newFolderName = string.Empty;
-    private List<MailboxCleaner.Web.Infrastructure.Google.GmailLabel> existingLabels = new();
-    private bool actionInProgress;
-    private string progressMessage = "Loading Gmail metadata…";
-    private string successMessage = string.Empty;
-    private string errorMessage = string.Empty;
+    [Parameter] public EventCallback OnBackToSenders { get; set; }
+    [Parameter] public EventCallback OnMailboxChanged { get; set; }
+    [Parameter] public EventCallback<bool> OnBusyChanged { get; set; }
+    [Parameter] public EventCallback<MailboxActionReport> OnActionFinished { get; set; }
+    private bool isLoading = true, showFilters = true, actionInProgress, requiresRefresh, showDialog, focusDialog, useNewLabel;
+    private bool newsletterOnly, noreplyOnly, notificationOnly, acknowledgesRisk, acknowledgesHiddenSelection;
+    private string searchTerm = "", domainFilter = "", messageStatusFilter = "", ageFilter = "", attachmentFilterValue = "", gmailLabelFilter = "", folderFilter = "", messageQuery = "";
+    private string sort = "newest", selectedDestinationLabelId = "", newFolderName = "", progressMessage = "Loading mailbox metadata…", errorMessage = "", successMessage = "";
+    private int page, rowsPerPage = 25;
+    private List<MailItemDto> allMessages = new(), matchingRows = new(), senderMessages = new(), previewMessages = new();
+    private List<GmailLabel> existingLabels = new();
+    private List<(string Key, string Text)> appliedFilters = new();
+    private List<string> previewFilters = new();
+    private List<(string Email, int Count)> previewSenders = new();
+    private HashSet<string> visibleMessageIds = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> suggestionIds = new(StringComparer.OrdinalIgnoreCase);
+    private MailManagementEngine engine = new(Array.Empty<MailItemDto>());
+    private ElementReference dialogElement;
+    private MailBulkAction? pendingAction, lastActionKind;
     private GmailBulkActionResult? lastActionResult;
-    private MailBulkAction? lastActionKind;
     private bool canRetryRejected;
-    private bool NeedsGmailReconnect => errorMessage.Contains("sign in again", StringComparison.OrdinalIgnoreCase)
-        || errorMessage.Contains("token missing", StringComparison.OrdinalIgnoreCase)
-        || errorMessage.Contains("token expired", StringComparison.OrdinalIgnoreCase);
-    private string sortField = "Count";
-    private string sortDirection = "Desc";
-
-    private IEnumerable<string> ExistingFolders => allMessages.Select(message => message.Folder)
-        .Where(folder => !string.IsNullOrWhiteSpace(folder))
-        .Distinct(StringComparer.OrdinalIgnoreCase)
-        .OrderBy(folder => folder);
-
-    private IReadOnlyList<MailboxCleaner.Web.Infrastructure.Google.GmailLabel> MoveDestinationLabels => existingLabels
-        .Where(label => !label.IsSystemLabel)
-        .OrderBy(label => label.Name)
-        .ToList();
-
+    private IReadOnlyList<MailItemDto> PageRows => matchingRows.Skip(page * rowsPerPage).Take(rowsPerPage).ToList();
+    private bool PageSelected => PageRows.Count > 0 && PageRows.All(m => engine.SelectedMessageIds.Contains(m.Id));
+    private string SenderName => senderMessages.FirstOrDefault()?.SenderName ?? InitialSenderFilter ?? "Unknown sender";
+    private IEnumerable<string> ExistingFolders => allMessages.Select(m => m.Folder).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s);
+    private IReadOnlyList<GmailLabel> MoveDestinationLabels => existingLabels.Where(l => !l.IsSystemLabel).OrderBy(l => l.Name).ToList();
     private int HiddenSelectedCount => engine.CountSelectedOutside(visibleMessageIds);
-
-    private bool RequiresExtraConfirmation => pendingAction == MailBulkAction.Delete && previewMessages.Any(message =>
-        !message.IsRead || message.ReceivedAt >= DateTimeOffset.UtcNow.AddDays(-30)
-        || message.LabelIds?.Contains("STARRED", StringComparer.OrdinalIgnoreCase) == true
-        || message.LabelIds?.Contains("IMPORTANT", StringComparer.OrdinalIgnoreCase) == true);
-
-    private bool CanConfirmAction => !actionInProgress
-        && (HiddenSelectedCount == 0 || acknowledgesHiddenSelection)
-        && (!RequiresExtraConfirmation || acknowledgesRisk)
-        && pendingAction.HasValue
-        && actionPreview is not null
-        && actionPreview.SelectedCount > 0
-        && ((pendingAction != MailBulkAction.Move && pendingAction != MailBulkAction.AddLabel)
-            || !string.IsNullOrWhiteSpace(newFolderName) || !string.IsNullOrWhiteSpace(selectedDestinationLabelId));
+    private bool CanOpenAction => !actionInProgress && !isLoading && !requiresRefresh && engine.SelectedMessageIds.Count > 0;
+    private bool NeedsGmailReconnect => errorMessage.Contains("sign in again", StringComparison.OrdinalIgnoreCase) || errorMessage.Contains("token missing", StringComparison.OrdinalIgnoreCase) || errorMessage.Contains("token expired", StringComparison.OrdinalIgnoreCase);
+    private bool RequiresExtraConfirmation => pendingAction == MailBulkAction.Delete && previewMessages.Any(m =>
+        !m.IsRead || m.ReceivedAt >= DateTimeOffset.UtcNow.AddDays(-30) || m.LabelIds?.Contains("STARRED", StringComparer.OrdinalIgnoreCase) == true || m.LabelIds?.Contains("IMPORTANT", StringComparer.OrdinalIgnoreCase) == true);
+    private bool CanConfirmAction => CanOpenAction && pendingAction.HasValue && previewMessages.Count > 0 && (HiddenSelectedCount == 0 || acknowledgesHiddenSelection) && (!RequiresExtraConfirmation || acknowledgesRisk)
+        && ((pendingAction != MailBulkAction.Move && pendingAction != MailBulkAction.AddLabel) || (useNewLabel ? !string.IsNullOrWhiteSpace(newFolderName) : MoveDestinationLabels.Any(l => l.Id == selectedDestinationLabelId)));
+    private static readonly MailBulkAction[] ActionChoices = { MailBulkAction.Archive, MailBulkAction.MarkRead, MailBulkAction.MarkUnread, MailBulkAction.Move, MailBulkAction.AddLabel, MailBulkAction.Delete };
 
     protected override async Task OnInitializedAsync()
     {
-        await RefreshAsync();
-        if (InitialSelectedMessageIds.Count > 0)
-        {
-            var availableIds = allMessages.Select(message => message.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var messageId in InitialSelectedMessageIds)
-                if (availableIds.Contains(messageId)) engine.ToggleMessageSelection(messageId, true);
-            suggestedSelectionCount = engine.SelectedMessageIds.Count;
-            // Suggestions only select messages for review. An action requires a separate click and confirmation.
-            foreach (var sender in allMessages.Where(m => engine.SelectedMessageIds.Contains(m.Id))
-                .Select(m => m.SenderEmail).Distinct(StringComparer.OrdinalIgnoreCase).Take(5))
-                engine.ToggleSenderExpansion(sender);
-        }
+        searchTerm = SenderDetail ? InitialSenderFilter ?? "" : "";
+        domainFilter = InitialDomainFilter ?? "";
+        suggestionIds = InitialSelectedMessageIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (await RefreshAsync() && suggestionIds.Count > 0)
+            engine.SelectMessages(matchingRows.Select(m => m.Id));
     }
 
     private async Task<bool> RefreshAsync(bool fromGmail = false)
     {
         isLoading = true;
-        StateHasChanged();
-
         try
         {
-            progressMessage = "Loading Gmail metadata…";
-            allMessages = (fromGmail
-                ? await OverviewService.ReconcileMailItemsAsync(CancellationToken.None)
-                : await OverviewService.GetMailItemsAsync(CancellationToken.None)).ToList();
-            allSenders = BuildSenderStats(allMessages);
+            allMessages = (fromGmail ? await OverviewService.ReconcileMailItemsAsync(CancellationToken.None) : await OverviewService.GetMailItemsAsync(CancellationToken.None)).ToList();
             existingLabels = (await OverviewService.GetLabelsAsync(CancellationToken.None)).ToList();
-            selectedDestinationLabelId = string.Empty;
-
             engine = new MailManagementEngine(allMessages);
-            suggestedSelectionCount = 0;
-
-            availableDomains = allSenders.Select(sender => sender.Domain)
-                .Where(domain => !string.IsNullOrWhiteSpace(domain))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(domain => domain)
-                .ToList();
-
+            senderMessages = SenderDetail ? allMessages.Where(m => string.Equals(m.SenderEmail, InitialSenderFilter, StringComparison.OrdinalIgnoreCase)).ToList() : new();
             ApplyFilters();
+            requiresRefresh = false;
             return true;
         }
         catch (Exception ex)
         {
             errorMessage = $"Unable to load mailbox metadata. {ex.Message}";
+            requiresRefresh = true;
             return false;
         }
-        finally
-        {
-            isLoading = false;
-        }
+        finally { isLoading = false; }
     }
 
     private void ApplyFilters()
     {
-        IEnumerable<SenderStatDto> senderResults = allSenders;
-
-        if (!string.IsNullOrWhiteSpace(searchTerm))
+        if (actionInProgress && showDialog) return;
+        var rows = engine.FilterMessages(messageQuery, messageStatusFilter, folderFilter, attachmentFilterValue switch { "true" => true, "false" => false, _ => (bool?)null }, ageFilter, newsletterOnly, notificationOnly, gmailLabelFilter).AsEnumerable();
+        if (SenderDetail) rows = rows.Where(m => string.Equals(m.SenderEmail, InitialSenderFilter, StringComparison.OrdinalIgnoreCase));
+        else if (!string.IsNullOrWhiteSpace(searchTerm)) rows = rows.Where(m => m.SenderEmail.Contains(searchTerm.Trim(), StringComparison.OrdinalIgnoreCase) || m.SenderName.Contains(searchTerm.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(domainFilter)) rows = rows.Where(m => string.Equals(m.Domain, domainFilter.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (suggestionIds.Count > 0) rows = rows.Where(m => suggestionIds.Contains(m.Id));
+        if (noreplyOnly) rows = rows.Where(m => m.SenderEmail.Contains("noreply", StringComparison.OrdinalIgnoreCase) || m.SenderEmail.Contains("no-reply", StringComparison.OrdinalIgnoreCase));
+        matchingRows = rows.ToList();
+        visibleMessageIds = matchingRows.Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        appliedFilters = new();
+        void Chip(string key, string text) => appliedFilters.Add((key, text));
+        if (!SenderDetail && !string.IsNullOrWhiteSpace(searchTerm)) Chip("sender", $"Sender: {searchTerm.Trim()}");
+        if (!string.IsNullOrWhiteSpace(domainFilter)) Chip("domain", $"Domain: {domainFilter.Trim()}");
+        if (!string.IsNullOrWhiteSpace(messageStatusFilter)) Chip("status", messageStatusFilter == "read" ? "Read" : "Unread");
+        if (!string.IsNullOrWhiteSpace(ageFilter)) Chip("age", ageFilter == "6m" ? "Older than 6 months" : "Older than 1 year");
+        if (!string.IsNullOrWhiteSpace(attachmentFilterValue)) Chip("attachment", attachmentFilterValue == "true" ? "With attachments" : "No attachments");
+        if (!string.IsNullOrWhiteSpace(gmailLabelFilter)) Chip("label", $"Label: {existingLabels.FirstOrDefault(l => l.Id == gmailLabelFilter)?.Name ?? gmailLabelFilter}");
+        if (!string.IsNullOrWhiteSpace(folderFilter)) Chip("folder", $"Folder: {folderFilter}");
+        if (!string.IsNullOrWhiteSpace(messageQuery)) Chip("query", $"Keyword: {messageQuery}");
+        if (newsletterOnly) Chip("newsletter", "Likely newsletters");
+        if (noreplyOnly) Chip("noreply", "No-reply");
+        if (notificationOnly) Chip("notification", "Notifications");
+        SortRows();
+    }
+    private void SortRows()
+    {
+        matchingRows = (sort switch
         {
-            senderResults = senderResults.Where(sender =>
-                sender.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)
-                || sender.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (!string.IsNullOrWhiteSpace(domainFilter))
+            "oldest" => matchingRows.OrderBy(m => m.ReceivedAt),
+            "sender" => matchingRows.OrderBy(m => m.SenderEmail, StringComparer.OrdinalIgnoreCase),
+            "subject" => matchingRows.OrderBy(m => m.Subject, StringComparer.OrdinalIgnoreCase),
+            "unread" => matchingRows.OrderBy(m => m.IsRead).ThenByDescending(m => m.ReceivedAt),
+            "size" => matchingRows.OrderByDescending(m => m.SizeEstimate),
+            _ => matchingRows.OrderByDescending(m => m.ReceivedAt)
+        }).ThenBy(m => m.Id, StringComparer.Ordinal).ToList();
+        page = 0;
+    }
+    private void ClearFilters()
+    {
+        searchTerm = SenderDetail ? InitialSenderFilter ?? "" : "";
+        domainFilter = messageStatusFilter = ageFilter = attachmentFilterValue = gmailLabelFilter = folderFilter = messageQuery = "";
+        newsletterOnly = noreplyOnly = notificationOnly = false;
+        ApplyFilters();
+    }
+    private void RemoveFilter(string key)
+    {
+        switch (key)
         {
-            senderResults = senderResults.Where(sender => sender.Domain.Contains(domainFilter, StringComparison.OrdinalIgnoreCase));
+            case "sender": searchTerm = ""; break; case "domain": domainFilter = ""; break;
+            case "status": messageStatusFilter = ""; break; case "age": ageFilter = ""; break;
+            case "attachment": attachmentFilterValue = ""; break; case "label": gmailLabelFilter = ""; break;
+            case "folder": folderFilter = ""; break; case "query": messageQuery = ""; break;
+            case "newsletter": newsletterOnly = false; break; case "noreply": noreplyOnly = false; break; case "notification": notificationOnly = false; break;
         }
-
-        if (noreplyOnly)
-        {
-            senderResults = senderResults.Where(sender => sender.Email.Contains("noreply", StringComparison.OrdinalIgnoreCase));
-        }
-
-        filteredMessages = engine.FilterMessages(messageQuery, messageStatusFilter, folderFilter,
-            ParseAttachmentFilter(), ageFilter, newsletterOnly, notificationOnly, gmailLabelFilter);
-        filteredBySender = filteredMessages.GroupBy(message => message.SenderEmail, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
-        var visibleSenderEmails = filteredBySender.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        filteredSenders = SortSenders(senderResults.Where(sender => visibleSenderEmails.Contains(sender.Email))).ToList();
-        var renderedSenders = filteredSenders.Select(sender => sender.Email).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        visibleMessageIds = filteredMessages.Where(m => renderedSenders.Contains(m.SenderEmail))
-            .Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (showActionPane) acknowledgesHiddenSelection = false;
-        querySuggestions = engine.AutocompleteSuggestions(messageQuery).ToList();
+        ApplyFilters();
     }
-
-    private bool? ParseAttachmentFilter() => attachmentFilterValue switch
+    private void ChangePage(int offset) => page = Math.Clamp(page + offset, 0, Math.Max(0, (matchingRows.Count - 1) / rowsPerPage));
+    private void ResetPage() => page = 0;
+    private void TogglePage(ChangeEventArgs args)
     {
-        "true" => true,
-        "false" => false,
-        _ => null
-    };
-
-    private void ToggleSender(string senderEmail)
-    {
-        engine.ToggleSenderExpansion(senderEmail);
+        if (actionInProgress || showDialog) return;
+        var selected = args.Value is bool value && value;
+        foreach (var message in PageRows) engine.ToggleMessageSelection(message.Id, selected);
     }
-
-    private void ToggleSenderSelection(string senderEmail, ChangeEventArgs args)
+    private void ToggleMessage(string id, ChangeEventArgs args)
     {
-        var isChecked = args.Value is bool value && value;
-        var visibleIds = filteredBySender.TryGetValue(senderEmail, out var visibleMessages)
-            ? visibleMessages.Select(message => message.Id).ToList()
-            : new List<string>();
-        engine.ToggleSenderSelection(senderEmail, isChecked, visibleIds);
-        if (suggestedSelectionCount > 0) suggestedSelectionCount = engine.SelectedMessageIds.Count;
-        InvalidatePreview();
+        if (!actionInProgress && !showDialog && visibleMessageIds.Contains(id))
+            engine.ToggleMessageSelection(id, args.Value is bool value && value);
     }
-
-    private void SelectVisible()
+    private void SelectAllMatching() { if (!actionInProgress && !showDialog) engine.SelectMessages(visibleMessageIds); }
+    private void ClearSelection() { if (!actionInProgress && !showDialog) engine.ClearSelection(); }
+    private void OpenChooser()
     {
-        var visibleSenders = filteredSenders.Select(s => s.Email).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        engine.SelectMessages(filteredMessages.Where(m => visibleSenders.Contains(m.SenderEmail)).Select(m => m.Id));
-        if (suggestedSelectionCount > 0) suggestedSelectionCount = engine.SelectedMessageIds.Count;
-        InvalidatePreview();
+        if (!CanOpenAction) return;
+        pendingAction = null;
+        showDialog = true;
+        focusDialog = true;
     }
-
-    private void ClearSelection()
-    {
-        engine.ClearSelection();
-        suggestedSelectionCount = 0;
-        InvalidatePreview();
-    }
-
-    private void ToggleMessageSelection(string messageId, ChangeEventArgs args)
-    {
-        var isChecked = args.Value is bool value && value;
-        engine.ToggleMessageSelection(messageId, isChecked);
-        if (suggestedSelectionCount > 0) suggestedSelectionCount = engine.SelectedMessageIds.Count;
-        InvalidatePreview();
-    }
-
-    private void InvalidatePreview()
-    {
-        if (showActionPane && !actionInProgress) CancelAction();
-    }
-
     private void OpenActionPane(MailBulkAction action)
     {
-        acknowledgesRisk = false;
-        acknowledgesHiddenSelection = false;
+        if (!CanOpenAction) return;
         pendingAction = action;
-        showActionPane = true;
-        actionPreview = engine.PreviewAction(action, selectedDestinationLabelId);
-        var ids = actionPreview.MessageIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        previewMessages = allMessages.Where(message => ids.Contains(message.Id)).ToList();
+        selectedDestinationLabelId = "";
+        newFolderName = "";
+        useNewLabel = false;
+        acknowledgesRisk = acknowledgesHiddenSelection = false;
+        var ids = engine.SelectedMessageIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        previewMessages = allMessages.Where(m => ids.Contains(m.Id)).OrderByDescending(m => m.ReceivedAt).ToList();
+        previewSenders = previewMessages.GroupBy(m => m.SenderEmail, StringComparer.OrdinalIgnoreCase).Select(g => (Email: g.Key, Count: g.Count())).OrderByDescending(g => g.Count).Take(4).ToList();
+        previewFilters = appliedFilters.Select(x => x.Text).ToList();
+        if (SenderDetail) previewFilters.Insert(0, $"Exact sender: {InitialSenderFilter}");
+        if (!string.IsNullOrWhiteSpace(SuggestedSelectionTitle)) previewFilters.Insert(0, $"Suggestion: {SuggestedSelectionTitle}");
+        if (HiddenSelectedCount > 0) previewFilters.Add($"{HiddenSelectedCount} selected outside filters");
+        showDialog = true;
+        focusDialog = true;
     }
-
+    private void SetLabelMode(bool create)
+    {
+        useNewLabel = create;
+        selectedDestinationLabelId = "";
+        newFolderName = "";
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (showDialog && focusDialog)
+        {
+            focusDialog = false;
+            try { await JS.InvokeVoidAsync("tidyMailDialog.open", dialogElement); }
+            catch (JSDisconnectedException) { }
+        }
+    }
+    private Task OnDialogKey(KeyboardEventArgs args) => args.Key == "Escape" && !actionInProgress ? CancelAction() : Task.CompletedTask;
+    private async Task CancelAction()
+    {
+        if (actionInProgress) return;
+        await CloseDialogAsync();
+    }
+    private async Task CloseDialogAsync()
+    {
+        if (showDialog)
+        {
+            try { await JS.InvokeVoidAsync("tidyMailDialog.close", dialogElement); }
+            catch (JSDisconnectedException) { }
+        }
+        showDialog = false;
+        pendingAction = null;
+        acknowledgesRisk = acknowledgesHiddenSelection = false;
+    }
     private async Task ConfirmAction()
     {
-        if (!CanConfirmAction || pendingAction is null || actionPreview is null) return;
-        if (!actionPreview.MessageIds.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(engine.SelectedMessageIds))
+        if (!CanConfirmAction || pendingAction is null) return;
+        var ids = previewMessages.Select(m => m.Id).ToList();
+        if (!ids.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(engine.SelectedMessageIds))
         {
-            CancelAction();
-            errorMessage = "The selection changed. Review the updated selection before confirming.";
+            await CloseDialogAsync();
+            errorMessage = "The selection changed. Open a new preview.";
             return;
         }
-
         var action = pendingAction.Value;
-        var messageIds = actionPreview.MessageIds.ToList();
+        var targetLabel = useNewLabel ? null : selectedDestinationLabelId;
+        var newName = useNewLabel ? newFolderName.Trim() : null;
+        actionInProgress = true;
+        lastActionResult = null;
+        canRetryRejected = false;
+        errorMessage = successMessage = "";
+        await OnBusyChanged.InvokeAsync(true);
         try
         {
-            actionInProgress = true;
-            progressMessage = $"Sending {action} for {messageIds.Count} messages…";
-            errorMessage = string.Empty;
-            successMessage = string.Empty;
-            lastActionResult = null;
-            canRetryRejected = false;
-
-            var result = await OverviewService.ApplyActionWithResultAsync(action, messageIds,
-                selectedDestinationLabelId, newFolderName, CancellationToken.None);
+            var result = await OverviewService.ApplyActionWithResultAsync(action, ids, targetLabel, newName, CancellationToken.None);
             lastActionResult = result;
             lastActionKind = action;
-
-            // Created labels must be reused for any later retry, never recreated blindly.
-            if (!string.IsNullOrWhiteSpace(result.TargetLabelId))
-                selectedDestinationLabelId = result.TargetLabelId;
-            newFolderName = string.Empty;
-            CancelAction();
-
-            if (result.RequiresReconciliation)
-            {
-                errorMessage = "Gmail returned rejected or uncertain results. The mailbox is being reloaded; " +
-                    "only definitively rejected messages can be offered for retry.";
-                var refreshed = await RefreshAsync(fromGmail: true);
-                canRetryRejected = refreshed && result.TotalFailed > 0;
-                if (canRetryRejected)
-                    engine.SelectMessages(result.FailedMessageIds);
-                else if (!refreshed)
-                    errorMessage = "Gmail reconciliation failed. No retry is available until the mailbox has been refreshed successfully.";
-            }
-            else
-            {
-                successMessage = $"Gmail acknowledged {result.TotalSucceeded} of {result.TotalRequested} messages.";
-                await RefreshAsync();
-            }
-
-            await OnMailboxChanged.InvokeAsync();
+            await CloseDialogAsync();
+            var refreshed = await RefreshAsync(result.RequiresReconciliation);
+            canRetryRejected = refreshed && result.TotalFailed > 0 && allMessages.Any(m => result.FailedMessageIds.Contains(m.Id, StringComparer.OrdinalIgnoreCase));
+            if (!refreshed) requiresRefresh = true;
+            successMessage = $"Gmail acknowledged {result.TotalSucceeded} of {result.TotalRequested} messages.";
+            if (result.RequiresReconciliation) errorMessage = "Gmail reported rejected or uncertain results. Review the action report before retrying.";
+            try { await OnMailboxChanged.InvokeAsync(); }
+            catch { requiresRefresh = true; canRetryRejected = false; errorMessage = "Mailbox statistics could not be refreshed. Rescan before performing another action."; }
+            await OnActionFinished.InvokeAsync(new MailboxActionReport(action, result, canRetryRejected, DateTimeOffset.UtcNow));
         }
         catch (Exception ex)
         {
-            errorMessage = $"Could not complete the action: {ex.Message}. Check Gmail before retrying.";
-            // The operation might have reached Gmail. Never report a definitive failure here.
+            await CloseDialogAsync();
+            requiresRefresh = true;
+            canRetryRejected = false;
+            errorMessage = $"Unable to confirm the action outcome. Check Gmail and refresh before retrying. {ex.Message}";
         }
         finally
         {
             actionInProgress = false;
-            progressMessage = "Loading Gmail metadata…";
+            await OnBusyChanged.InvokeAsync(false);
         }
     }
-
-    private void ReviewRejectedMessages()
+    public void ReviewRejectedMessages()
     {
-        if (actionInProgress || !canRetryRejected || lastActionResult is null || lastActionKind is null ||
-            lastActionResult.TotalFailed == 0) return;
-
+        if (!canRetryRejected || actionInProgress || requiresRefresh || lastActionKind is null || lastActionResult is null) return;
         engine.ClearSelection();
         engine.SelectMessages(lastActionResult.FailedMessageIds);
-        if (engine.SelectedMessageIds.Count == 0)
-        {
-            errorMessage = "Rejected messages are no longer present in this mailbox view. Rescan before retrying.";
-            return;
-        }
-
-        var action = lastActionKind.Value;
-        if (!string.IsNullOrWhiteSpace(lastActionResult.TargetLabelId))
-        {
-            selectedDestinationLabelId = lastActionResult.TargetLabelId;
-            newFolderName = string.Empty; // do not recreate a new Gmail label on retry
-        }
-        OpenActionPane(action); // Always require a fresh preview and confirmation.
+        if (engine.SelectedMessageIds.Count == 0) { errorMessage = "No rejected messages remain in the refreshed mailbox."; return; }
+        OpenActionPane(lastActionKind.Value);
+        if (!string.IsNullOrWhiteSpace(lastActionResult.TargetLabelId)) selectedDestinationLabelId = lastActionResult.TargetLabelId;
+        StateHasChanged();
     }
-
-    private void CancelAction()
-    {
-        showActionPane = false;
-        pendingAction = null;
-        actionPreview = null;
-        previewMessages.Clear();
-        acknowledgesRisk = false;
-        acknowledgesHiddenSelection = false;
-        newFolderName = string.Empty;
-    }
-
-    private void ToggleFilterPanel() => showFilters = !showFilters;
-
-
-    private static List<SenderStatDto> BuildSenderStats(IEnumerable<MailItemDto> messages) => messages
-        .GroupBy(message => message.SenderEmail, StringComparer.OrdinalIgnoreCase)
-        .Select(group =>
-        {
-            var first = group.First();
-            var dates = group.Select(message => message.ReceivedAt).Where(date => date.HasValue).Select(date => date!.Value).ToList();
-            return new SenderStatDto(first.SenderEmail, first.SenderName, group.Count(), first.Domain, dates.Count > 0 ? dates.Max() : null, dates.Count > 0 ? dates.Min() : null);
-        })
-        .ToList();
-
-    private IEnumerable<SenderStatDto> SortSenders(IEnumerable<SenderStatDto> senders) => (sortField, sortDirection) switch
-    {
-        ("Name", "Asc") => senders.OrderBy(sender => sender.Name).ThenBy(sender => sender.Email),
-        ("Name", _) => senders.OrderByDescending(sender => sender.Name).ThenBy(sender => sender.Email),
-        ("Email", "Asc") => senders.OrderBy(sender => sender.Email),
-        ("Email", _) => senders.OrderByDescending(sender => sender.Email),
-        ("Newest", "Asc") => senders.OrderBy(sender => sender.NewestMessage),
-        ("Newest", _) => senders.OrderByDescending(sender => sender.NewestMessage),
-        ("Oldest", "Asc") => senders.OrderBy(sender => sender.OldestMessage),
-        ("Oldest", _) => senders.OrderByDescending(sender => sender.OldestMessage),
-        (_, "Asc") => senders.OrderBy(sender => sender.Count).ThenBy(sender => sender.Email),
-        _ => senders.OrderByDescending(sender => sender.Count).ThenBy(sender => sender.Email)
+    private static string Initial(string? name) => string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[0].ToString().ToUpperInvariant();
+    private static string Date(DateTimeOffset? date) => date?.ToLocalTime().ToString("dd MMM yyyy") ?? "Unknown";
+    private static string Size(long? bytes) => bytes is null ? "—" : bytes >= 1024 * 1024 ? $"{bytes / (1024d * 1024):0.0} MB" : $"{bytes / 1024d:0.#} KB";
+    private static string ActionName(MailBulkAction action) => action switch { MailBulkAction.Delete => "Move to Trash", MailBulkAction.Archive => "Archive selected emails", MailBulkAction.MarkRead => "Mark as read", MailBulkAction.MarkUnread => "Mark as unread", MailBulkAction.Move => "Move to label", MailBulkAction.AddLabel => "Add label (keep existing)", _ => action.ToString() };
+    private static string ActionIcon(MailBulkAction action) => action switch { MailBulkAction.Delete => "trash", MailBulkAction.Archive => "archive", MailBulkAction.Move or MailBulkAction.AddLabel => "label", _ => "mail" };
+    private static string ActionDescription(MailBulkAction action) => action switch {
+        MailBulkAction.Delete => "Move the selected emails to Gmail Trash. Review important emails first.",
+        MailBulkAction.Archive => "Archive removes emails from Inbox but keeps them in All Mail.",
+        MailBulkAction.MarkRead => "Remove the Unread flag from selected emails.",
+        MailBulkAction.MarkUnread => "Mark selected emails as unread.",
+        MailBulkAction.Move => "Move emails out of the Inbox and replace their custom labels with the chosen label.",
+        MailBulkAction.AddLabel => "Add the chosen custom label without removing the other labels.",
+        _ => ""
     };
-
-
-    private string SortField
-    {
-        get => sortField;
-        set
-        {
-            sortField = value;
-            ApplyFilters();
-        }
-    }
-
-    private string SortDirection
-    {
-        get => sortDirection;
-        set
-        {
-            sortDirection = value;
-            ApplyFilters();
-        }
-    }
-
-    private string SearchTerm
-    {
-        get => searchTerm;
-        set
-        {
-            searchTerm = value;
-            ApplyFilters();
-        }
-    }
-
-    private string DomainFilter
-    {
-        get => domainFilter;
-        set
-        {
-            domainFilter = value;
-            ApplyFilters();
-        }
-    }
-
-    private bool NoreplyOnly
-    {
-        get => noreplyOnly;
-        set
-        {
-            noreplyOnly = value;
-            ApplyFilters();
-        }
-    }
-
-    private string MessageQuery
-    {
-        get => messageQuery;
-        set
-        {
-            messageQuery = value;
-            ApplyFilters();
-        }
-    }
-
-    private string MessageStatusFilter
-    {
-        get => messageStatusFilter;
-        set
-        {
-            messageStatusFilter = value;
-            ApplyFilters();
-        }
-    }
-
-    private string FolderFilter
-    {
-        get => folderFilter;
-        set
-        {
-            folderFilter = value;
-            ApplyFilters();
-        }
-    }
-
-    private string AttachmentFilterValue
-    {
-        get => attachmentFilterValue;
-        set
-        {
-            attachmentFilterValue = value;
-            ApplyFilters();
-        }
-    }
-
-    private string AgeFilter
-    {
-        get => ageFilter;
-        set { ageFilter = value; ApplyFilters(); }
-    }
-
-    private string GmailLabelFilter
-    {
-        get => gmailLabelFilter;
-        set { gmailLabelFilter = value; ApplyFilters(); }
-    }
-
-    private bool NewsletterOnly
-    {
-        get => newsletterOnly;
-        set { newsletterOnly = value; ApplyFilters(); }
-    }
-
-    private bool NotificationOnly
-    {
-        get => notificationOnly;
-        set { notificationOnly = value; ApplyFilters(); }
-    }
 }
