@@ -5,41 +5,63 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<div class="card border-0 shadow-sm mailbox-scan mx-auto">
-    <div class="card-body p-3 p-md-4">
-        <div class="small text-uppercase text-muted fw-semibold mb-2">Tidy Mail / Mailbox setup</div>
-        <h2 class="h3">@(scanRunning ? "Scanning your mailbox" : scanState.Status switch {
-            MailboxScanStatus.Failed => "Mailbox scan needs attention",
-            MailboxScanStatus.Completed => "Your mailbox is ready",
-            MailboxScanStatus.Cancelled => "Mailbox scan cancelled",
-            _ => "Scan your mailbox" })</h2>
-        <p class="text-muted">We fetch metadata only, never email contents. Your message metadata is stored locally by Tidy Mail.</p>
-        <div class="rounded border bg-light p-3 my-3">
-            <ScanProgressBar State="scanState" />
-        </div>
-        @if (!string.IsNullOrWhiteSpace(scanState.ErrorMessage))
-        {
-            <div class="alert alert-danger" role="alert">@scanState.ErrorMessage
-                @if (scanState.ErrorMessage.Contains("sign in again", StringComparison.OrdinalIgnoreCase)
-                    || scanState.ErrorMessage.Contains("token missing", StringComparison.OrdinalIgnoreCase))
+<MailboxWorkspace Scanning="true" LastScan="scanState.CompletedAt">
+    <div class="tm-page-heading"><div><h1>Scanning your mailbox</h1><p class="tm-subtitle">We scan metadata only. We never read email bodies.</p></div></div>
+    <div class="tm-screen-grid">
+        <div class="tm-screen-main">
+            <section class="tm-panel tm-scan-panel">
+                <div class="tm-scan-icon"><TmIcon Name="mail" /></div>
+                <h2>@(scanRunning ? "Fetching metadata and building mailbox statistics" : scanState.Status switch {
+                    MailboxScanStatus.Failed => "Mailbox scan needs attention",
+                    MailboxScanStatus.Completed => "Your mailbox is ready",
+                    MailboxScanStatus.Cancelled => "Mailbox scan cancelled",
+                    _ => "Scan your mailbox" })</h2>
+                <p class="tm-subtitle">This may take a few minutes, depending on the size of your mailbox.</p>
+                <div class="tm-scan-progress-area"><ScanProgressBar State="scanState" /></div>
+                @if (!string.IsNullOrWhiteSpace(scanState.ErrorMessage))
                 {
-                    <div class="mt-2"><a href="/auth/login" class="btn btn-sm btn-outline-primary" data-enhance-nav="false">Reconnect Google account</a></div>
+                    <div class="alert alert-danger" role="alert">@scanState.ErrorMessage
+                        @if (scanState.ErrorMessage.Contains("sign in again", StringComparison.OrdinalIgnoreCase) || scanState.ErrorMessage.Contains("token missing", StringComparison.OrdinalIgnoreCase))
+                        {
+                            <div class="mt-2"><a href="/auth/login" class="btn btn-sm btn-outline-primary" data-enhance-nav="false">Reconnect Google account</a></div>
+                        }
+                    </div>
                 }
-            </div>
-        }
-        <div class="mt-3 d-flex flex-wrap gap-2">
-            <button class="btn btn-primary" disabled="@scanRunning" @onclick="StartScan">@(scanRunning ? "Scanning…" : "Start scan")</button>
-            <button class="btn btn-outline-secondary" disabled="@(!scanRunning)" @onclick="CancelScan">Cancel scan</button>
-            <button class="btn btn-success" disabled="@(scanRunning || (!canContinueToDashboard && scanState.Status != MailboxScanStatus.Completed))" @onclick="ContinueToDashboard">@(scanState.Status == MailboxScanStatus.Completed ? "Continue to dashboard" : "Use previous scan")</button>
+                <div class="tm-scan-actions">
+                    @if (!scanRunning)
+                    {
+                        <button class="btn btn-primary" @onclick="StartScan">Start scan</button>
+                        <button class="btn btn-outline-primary" disabled="@(!canContinueToDashboard && scanState.Status != MailboxScanStatus.Completed)" @onclick="ContinueToDashboard">@(scanState.Status == MailboxScanStatus.Completed ? "Continue to dashboard" : "Use previous scan")</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-outline-danger" @onclick="CancelScan">Cancel scan</button>
+                    }
+                </div>
+            </section>
+            <section class="tm-privacy-panel tm-panel"><TmIcon Name="shield" /><div><h2>Your privacy is our priority</h2><p>Metadata is stored in the application's local cache. No email bodies or attachment contents are fetched.</p></div></section>
+            <section class="tm-panel"><h2>What we collect</h2><div class="tm-detail-grid">
+                @foreach (var field in Fields)
+                {
+                    <div><TmIcon Name="@field.Icon" /><strong>@field.Name</strong><span>@field.Description</span></div>
+                }
+            </div></section>
+            <details class="tm-panel tm-diagnostics"><summary>Developer diagnostics</summary><p>Open the browser console (F12) and filter for [TidyMail:scan]. Scan stages, counts, retry attempts and safe error codes are logged automatically. No email addresses, subjects, message IDs or tokens are logged.</p></details>
         </div>
-        <details class="mt-4 border-top pt-3">
-            <summary class="small fw-semibold">Developer diagnostics</summary>
-            <p class="small text-muted mt-2 mb-0">Open the browser developer console (F12 → Console) and filter for [TidyMail:scan]. Scan stages, counts, retry attempts and safe error codes are logged automatically. No email addresses, subjects, message IDs or tokens are logged.</p>
-        </details>
+        <aside class="tm-screen-notes"><h2><TmIcon Name="info" /> About this scan</h2><p>The progress bar shows the latest scan state. Keep this page open while scanning.</p><p>Cancel safely if needed. A previously completed snapshot remains available when the rescan is interrupted.</p><div class="tm-notes-safety"><TmIcon Name="shield" /><span>No emails are changed during scanning.</span></div></aside>
     </div>
-</div>
+</MailboxWorkspace>
 
 @code {
+    private static readonly (string Name, string Icon, string Description)[] Fields =
+    {
+        ("Sender", "users", "Who sent the email"),
+        ("Subject", "mail", "The subject line"),
+        ("Date", "calendar", "When it arrived"),
+        ("Labels", "label", "Gmail categories"),
+        ("Read status", "check", "Read or unread"),
+        ("Attachments", "attachment", "Presence, not contents")
+    };
     [Parameter] public string UserId { get; set; } = "session";
     private MailboxScanState scanState = new();
     private CancellationTokenSource? cancellation;
