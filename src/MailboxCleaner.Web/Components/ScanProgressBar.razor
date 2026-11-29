@@ -1,23 +1,20 @@
 @using MailboxCleaner.Web.Application.MailboxScanning
-
 <div class="scan-progress">
-    <div class="d-flex justify-content-between mb-1">
-        <strong>@State.StatusMessage</strong>
-        <span>@State.ProgressPercent%</span>
+    <div class="tm-progress-line">
+        <div class="progress @(Indeterminate ? "tm-progress-unknown" : "")" role="progressbar" aria-label="Mailbox scan progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@(Indeterminate ? null : Percent)">
+            <div class="progress-bar @(State.Status == MailboxScanStatus.Failed ? "bg-danger" : State.Status == MailboxScanStatus.Completed ? "bg-success" : "")" style="@(Indeterminate ? null : $"width:{Percent}%")"></div>
+        </div>
+        <strong class="tm-progress-percent">@(Indeterminate ? "…" : $"{Percent}%")</strong>
     </div>
-    <div class="progress" role="progressbar" aria-label="Mailbox scan progress" aria-valuenow="@State.ProgressPercent" aria-valuemin="0" aria-valuemax="100">
-        <div class="progress-bar @(State.Status == MailboxScanStatus.Failed ? "bg-danger" : State.Status == MailboxScanStatus.Completed ? "bg-success" : "")" style="width:@(State.ProgressPercent.ToString(System.Globalization.CultureInfo.InvariantCulture))%"></div>
+    <div class="tm-scan-count" role="status" aria-live="polite">
+        @State.ScannedMessages.ToString("N0")
+        @if (State.TotalDiscoveredMessages.HasValue) { <span> of @State.TotalDiscoveredMessages.Value.ToString("N0") discovered</span> }
+        <span> emails scanned</span>
     </div>
-    <div class="small text-muted mt-2" role="status" aria-live="polite">
-        Scanned @State.ScannedMessages messages
-        @if (State.TotalDiscoveredMessages.HasValue)
-        {
-            <span> of @State.TotalDiscoveredMessages.Value discovered</span>
-        }
-        <span> · Gmail page @State.CurrentPage</span>
-    </div>
+    <div class="tm-scan-phase"><strong>@State.StatusMessage</strong><span class="text-muted">Gmail page @State.CurrentPage</span></div>
 </div>
-
 @code {
     [Parameter, EditorRequired] public MailboxScanState State { get; set; } = new();
+    private string Percent => State.ProgressPercent.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    private bool Indeterminate => State.TotalDiscoveredMessages is not > 0 && (State.Status is MailboxScanStatus.Discovering or MailboxScanStatus.FetchingMetadata);
 }
