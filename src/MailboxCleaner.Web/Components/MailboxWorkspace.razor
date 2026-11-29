@@ -12,6 +12,9 @@
             }
         </nav>
         <div class="tm-sidebar-foot">
+            <AuthorizeView><Authorized Context="account">
+                <div class="tm-sidebar-account"><span class="tm-account-avatar"><TmIcon Name="mail" /></span><div><strong>@(account.User.Identity?.Name ?? "Google account")</strong><small>Signed in</small></div></div>
+            </Authorized></AuthorizeView>
             <div class="tm-sidebar-callout"><TmIcon Name="shield" /><span>Nothing is deleted automatically.</span></div>
             <a href="https://github.com/HarounMinhas/Tidy-Mail#readme" target="_blank" rel="noopener noreferrer" class="tm-help"><TmIcon Name="help" /><span>Help &amp; docs</span></a>
         </div>
