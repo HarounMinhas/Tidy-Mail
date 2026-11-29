@@ -43,7 +43,7 @@
                 <div class="tm-filter-footer"><button type="button" class="tm-text-button" @onclick="ClearFilters">Clear all filters</button><button type="button" class="btn btn-primary" @onclick="ApplyFilters">Apply filters</button></div>
             </fieldset>
         }
-        @if (appliedFilters.Count > 0 || !string.IsNullOrWhiteSpace(SuggestedSelectionTitle))
+        @if (SenderDetail || appliedFilters.Count > 0 || !string.IsNullOrWhiteSpace(SuggestedSelectionTitle))
         {
             <div class="tm-chip-row tm-applied-filters"><strong class="small">Applied filters</strong>
                 @if (SenderDetail) { <span class="tm-chip">Exact sender: @InitialSenderFilter</span> }
@@ -111,7 +111,7 @@
                             <td class="tm-col-subject">@message.Subject @if (message.HasAttachment) { <TmIcon Name="attachment" /> }</td>
                             <td class="tm-col-date">@Date(message.ReceivedAt)<small>@message.ReceivedAt?.ToLocalTime().ToString("HH:mm")</small></td>
                             <td><span class="tm-status-label @(!message.IsRead ? "is-unread" : "")">@(message.IsRead ? "Read" : "Unread")</span></td>
-                            <td><span class="tm-label-pill">@message.Folder</span></td><td>@Size(message.SizeEstimate)</td>
+                            <td><div class="tm-label-list">@foreach (var label in DisplayLabels(message)) { <span class="tm-label-pill">@label</span> }</div></td><td>@Size(message.SizeEstimate)</td>
                         </tr>
                     }
                     </tbody>
@@ -205,6 +205,8 @@
     [Parameter] public EventCallback OnMailboxChanged { get; set; }
     [Parameter] public EventCallback<bool> OnBusyChanged { get; set; }
     [Parameter] public EventCallback<MailboxActionReport> OnActionFinished { get; set; }
+    [Parameter] public bool WriteBlocked { get; set; }
+    [Parameter] public EventCallback OnRefreshRequired { get; set; }
     private bool isLoading = true, showFilters = true, actionInProgress, requiresRefresh, showDialog, focusDialog, useNewLabel;
     private bool newsletterOnly, noreplyOnly, notificationOnly, acknowledgesRisk, acknowledgesHiddenSelection;
     private string searchTerm = "", domainFilter = "", messageStatusFilter = "", ageFilter = "", attachmentFilterValue = "", gmailLabelFilter = "", folderFilter = "", messageQuery = "";
@@ -228,7 +230,7 @@
     private IEnumerable<string> ExistingFolders => allMessages.Select(m => m.Folder).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s);
     private IReadOnlyList<GmailLabel> MoveDestinationLabels => existingLabels.Where(l => !l.IsSystemLabel).OrderBy(l => l.Name).ToList();
     private int HiddenSelectedCount => engine.CountSelectedOutside(visibleMessageIds);
-    private bool CanOpenAction => !actionInProgress && !isLoading && !requiresRefresh && engine.SelectedMessageIds.Count > 0;
+    private bool CanOpenAction => !actionInProgress && !isLoading && !requiresRefresh && !WriteBlocked && engine.SelectedMessageIds.Count > 0;
     private bool NeedsGmailReconnect => errorMessage.Contains("sign in again", StringComparison.OrdinalIgnoreCase) || errorMessage.Contains("token missing", StringComparison.OrdinalIgnoreCase) || errorMessage.Contains("token expired", StringComparison.OrdinalIgnoreCase);
     private bool RequiresExtraConfirmation => pendingAction == MailBulkAction.Delete && previewMessages.Any(m =>
         !m.IsRead || m.ReceivedAt >= DateTimeOffset.UtcNow.AddDays(-30) || m.LabelIds?.Contains("STARRED", StringComparer.OrdinalIgnoreCase) == true || m.LabelIds?.Contains("IMPORTANT", StringComparer.OrdinalIgnoreCase) == true);
@@ -423,11 +425,11 @@
             await CloseDialogAsync();
             var refreshed = await RefreshAsync(result.RequiresReconciliation);
             canRetryRejected = refreshed && result.TotalFailed > 0 && allMessages.Any(m => result.FailedMessageIds.Contains(m.Id, StringComparer.OrdinalIgnoreCase));
-            if (!refreshed) requiresRefresh = true;
+            if (!refreshed) { requiresRefresh = true; await OnRefreshRequired.InvokeAsync(); }
             successMessage = $"Gmail acknowledged {result.TotalSucceeded} of {result.TotalRequested} messages.";
             if (result.RequiresReconciliation) errorMessage = "Gmail reported rejected or uncertain results. Review the action report before retrying.";
             try { await OnMailboxChanged.InvokeAsync(); }
-            catch { requiresRefresh = true; canRetryRejected = false; errorMessage = "Mailbox statistics could not be refreshed. Rescan before performing another action."; }
+            catch { requiresRefresh = true; canRetryRejected = false; errorMessage = "Mailbox statistics could not be refreshed. Rescan before performing another action."; await OnRefreshRequired.InvokeAsync(); }
             await OnActionFinished.InvokeAsync(new MailboxActionReport(action, result, canRetryRejected, DateTimeOffset.UtcNow));
         }
         catch (Exception ex)
@@ -436,6 +438,7 @@
             requiresRefresh = true;
             canRetryRejected = false;
             errorMessage = $"Unable to confirm the action outcome. Check Gmail and refresh before retrying. {ex.Message}";
+            await OnRefreshRequired.InvokeAsync();
         }
         finally
         {
@@ -445,13 +448,18 @@
     }
     public void ReviewRejectedMessages()
     {
-        if (!canRetryRejected || actionInProgress || requiresRefresh || lastActionKind is null || lastActionResult is null) return;
+        if (!canRetryRejected || actionInProgress || requiresRefresh || WriteBlocked || lastActionKind is null || lastActionResult is null) return;
         engine.ClearSelection();
         engine.SelectMessages(lastActionResult.FailedMessageIds);
         if (engine.SelectedMessageIds.Count == 0) { errorMessage = "No rejected messages remain in the refreshed mailbox."; return; }
         OpenActionPane(lastActionKind.Value);
         if (!string.IsNullOrWhiteSpace(lastActionResult.TargetLabelId)) selectedDestinationLabelId = lastActionResult.TargetLabelId;
         StateHasChanged();
+    }
+    private IEnumerable<string> DisplayLabels(MailItemDto message)
+    {
+        var custom = existingLabels.Where(l => !l.IsSystemLabel && message.LabelIds?.Contains(l.Id, StringComparer.OrdinalIgnoreCase) == true).Select(l => l.Name);
+        return new[] { message.Folder }.Concat(custom).Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase);
     }
     private static string Initial(string? name) => string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[0].ToString().ToUpperInvariant();
     private static string Date(DateTimeOffset? date) => date?.ToLocalTime().ToString("dd MMM yyyy") ?? "Unknown";
