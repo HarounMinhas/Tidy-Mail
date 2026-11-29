@@ -185,7 +185,7 @@
                 @if (hasOpenedResults)
                 {
                     <div class="@(view == "Results" || view == "Sender details" ? "" : "tm-visually-hidden")">
-                        <SenderOverview @key="resultsVersion" @ref="resultsComponent" InitialSelectedMessageIds="reviewIds" SuggestedSelectionTitle="reviewTitle" InitialSenderFilter="reviewSenderEmail" InitialDomainFilter="reviewDomain" SenderDetail="@(reviewSenderEmail is not null)" OnBackToSenders='() => SetView("Senders")' OnMailboxChanged="RefreshDashboardAsync" OnBusyChanged="SetBusy" OnActionFinished="OnActionFinished" />
+                        <SenderOverview @key="resultsVersion" @ref="resultsComponent" InitialSelectedMessageIds="reviewIds" SuggestedSelectionTitle="@reviewTitle" InitialSenderFilter="@reviewSenderEmail" InitialDomainFilter="@reviewDomain" SenderDetail="@(reviewSenderEmail is not null)" OnBackToSenders='() => SetView("Senders")' OnMailboxChanged="RefreshDashboardAsync" OnBusyChanged="SetBusy" OnActionFinished="OnActionFinished" />
                     </div>
                 }
             </div>
