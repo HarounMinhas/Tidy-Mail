@@ -1,0 +1,46 @@
+<div class="tm-shell @(collapsed ? "tm-collapsed" : "")">
+    <aside class="tm-sidebar" aria-label="Mailbox navigation">
+        <a href="/" class="tm-brand"><TmIcon Name="mail" /> <span>Tidy-Mail</span></a>
+        <nav class="tm-sidebar-nav" aria-label="Workspace sections">
+            @foreach (var item in Items)
+            {
+                <button type="button" class="tm-nav-item @(Active == item.Name ? "is-active" : "")"
+                    aria-current="@(Active == item.Name ? "page" : null)" title="@item.Name"
+                    disabled="@(Busy || Scanning)" @onclick="() => OnNavigate.InvokeAsync(item.Name)">
+                    <TmIcon Name="@item.Icon" /><span>@item.Name</span>
+                </button>
+            }
+        </nav>
+        <div class="tm-sidebar-foot">
+            <div class="tm-sidebar-callout"><TmIcon Name="shield" /><span>Nothing is deleted automatically.</span></div>
+            <a href="https://github.com/HarounMinhas/Tidy-Mail#readme" target="_blank" rel="noopener noreferrer" class="tm-help"><TmIcon Name="help" /><span>Help &amp; docs</span></a>
+        </div>
+    </aside>
+    <div class="tm-workspace-main">
+        <header class="tm-workspace-topbar">
+            <button type="button" class="tm-icon-button" title="Toggle navigation" aria-label="Toggle navigation" aria-expanded="@(!collapsed)" @onclick="() => collapsed = !collapsed"><TmIcon Name="menu" /></button>
+            <div class="tm-topbar-scan">
+                <span>Last scan: @(LastScan?.ToLocalTime().ToString("dd MMM yyyy, HH:mm") ?? "Unavailable")</span>
+                <strong class="@(Scanning ? "tm-text-muted" : "tm-text-success")"><TmIcon Name="check" /> @(Scanning ? "Scan setup" : LastScan.HasValue ? "Scan completed" : "No completed scan")</strong>
+            </div>
+            <button type="button" class="btn btn-primary" disabled="@(Busy || Scanning)" @onclick="OnRescan"><TmIcon Name="refresh" /> Rescan mailbox</button>
+            <LoginStatus />
+        </header>
+        <main class="tm-workspace-content">@ChildContent</main>
+    </div>
+</div>
+@code {
+    [Parameter] public string Active { get; set; } = "Dashboard";
+    [Parameter] public bool Scanning { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public DateTimeOffset? LastScan { get; set; }
+    [Parameter] public EventCallback<string> OnNavigate { get; set; }
+    [Parameter] public EventCallback OnRescan { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private bool collapsed;
+    private static readonly (string Name, string Icon)[] Items =
+    {
+        ("Dashboard","dashboard"), ("Suggestions","bulb"), ("Senders","users"),
+        ("Results","results"), ("Actions","check"), ("Settings","settings")
+    };
+}
