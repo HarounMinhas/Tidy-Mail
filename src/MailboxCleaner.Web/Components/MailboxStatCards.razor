@@ -1,0 +1,11 @@
+@using MailboxCleaner.Web.Application.MailboxStats
+<div class="tm-stats-grid" aria-label="Mailbox statistics">
+    <div class="tm-stat-card"><span class="tm-stat-label"><TmIcon Name="mail" /> Total emails</span><strong>@Stats.TotalScannedMessages.ToString("N0")</strong><span>Current mailbox snapshot</span></div>
+    <div class="tm-stat-card"><span class="tm-stat-label"><TmIcon Name="mail" /> Unread</span><strong>@Stats.UnreadCount.ToString("N0")</strong><span>@Share(Stats.UnreadCount) · @Stats.ReadCount.ToString("N0") read</span></div>
+    <div class="tm-stat-card"><span class="tm-stat-label"><TmIcon Name="calendar" /> Older than 1 year</span><strong>@Stats.MessagesOlderThanOneYear.ToString("N0")</strong><span>@Share(Stats.MessagesOlderThanOneYear)</span></div>
+    <div class="tm-stat-card"><span class="tm-stat-label"><TmIcon Name="attachment" /> With attachments</span><strong>@Stats.MessagesWithAttachments.ToString("N0")</strong><span>@Share(Stats.MessagesWithAttachments)</span></div>
+</div>
+@code {
+    [Parameter, EditorRequired] public MailboxStats Stats { get; set; } = default!;
+    private string Share(int count) => Stats.TotalScannedMessages == 0 ? "0% of mailbox" : $"{(double)count / Stats.TotalScannedMessages:P1} of mailbox";
+}
