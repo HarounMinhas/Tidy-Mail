@@ -5,85 +5,305 @@
 @inject MailboxStatsService StatsService
 @inject CleanupSuggestionService SuggestionService
 
-@if (stats is null)
-{
-    <div class="alert alert-info">Loading dashboard from local metadata cache…</div>
-}
-else
-{
-    <div class="mb-4">
-        <h2>Mailbox cleanup dashboard</h2>
-        <p class="text-muted">Dashboard statistics, filters, and suggestions are calculated from local metadata only. Gmail is called again only after you confirm a write action.</p>
-        <div class="row g-3">
-            <div class="col-md-2"><div class="card"><div class="card-body"><strong>@stats.TotalScannedMessages</strong><br />Scanned</div></div></div>
-            <div class="col-md-2"><div class="card"><div class="card-body"><strong>@stats.ReadCount</strong><br />Read</div></div></div>
-            <div class="col-md-2"><div class="card"><div class="card-body"><strong>@stats.UnreadCount</strong><br />Unread</div></div></div>
-            <div class="col-md-2"><div class="card"><div class="card-body"><strong>@stats.MessagesWithAttachments</strong><br />Attachments</div></div></div>
-            <div class="col-md-2"><div class="card"><div class="card-body"><strong>@stats.MessagesOlderThanSixMonths</strong><br />6+ months</div></div></div>
-            <div class="col-md-2"><div class="card"><div class="card-body"><strong>@stats.MessagesOlderThanOneYear</strong><br />1+ year</div></div></div>
+<MailboxWorkspace Active="@NavigationSection" LastScan="stats?.RecentScanDate" Busy="busy" OnNavigate="SetView" OnRescan="RequestRescan">
+    @if (stats is null)
+    {
+        <div class="tm-panel tm-loading" role="status"><span class="spinner-border spinner-border-sm"></span> Loading mailbox statistics…</div>
+    }
+    else
+    {
+        <div class="tm-page-heading">
+            <div><h1>@PageTitle</h1><p class="tm-subtitle">@PageSubtitle</p></div>
         </div>
-    </div>
-
-    <div class="row g-3 mb-4">
-        <div class="col-lg-6">
-            <div class="card h-100">
-                <div class="card-header">Cleanup suggestions</div>
-                <div class="card-body">
-                    @if (!suggestions.Any())
+        @if (requiresRescan) { <div class="alert alert-warning" role="alert">Refresh your mailbox before another write action. The previous action could not be fully reconciled.</div> }
+        <div class="tm-screen-grid">
+            <div class="tm-screen-main">
+                @if (view == "Dashboard")
+                {
+                    <div class="tm-info-strip"><TmIcon Name="info" /> We only scan email metadata. We never read email bodies.</div>
+                    <MailboxStatCards Stats="stats" />
+                    <div class="tm-two-column">
+                        <section class="tm-panel">
+                            <div class="tm-panel-heading"><h2>Top senders</h2></div>
+                            @if (stats.TopSenders.Count == 0)
+                            {
+                                <p class="tm-empty">No senders found.</p>
+                            }
+                            else
+                            {
+                                <div class="tm-table-scroll"><table class="tm-table">
+                                    <thead><tr><th>Sender</th><th>Emails</th><th>Unread</th><th>Newest mail</th><th></th></tr></thead>
+                                    <tbody>
+                                    @foreach (var sender in stats.TopSenders.Take(5))
+                                    {
+                                        <tr><td><div class="tm-sender-cell"><span class="tm-sender-avatar">@Initial(sender.SenderName, sender.SenderEmail)</span><div><strong>@SenderName(sender)</strong><small>@sender.SenderEmail</small></div></div></td><td>@sender.TotalCount.ToString("N0")</td><td>@sender.UnreadCount.ToString("N0")</td><td class="tm-col-date">@Date(sender.NewestMessageDate)</td><td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ReviewSender(sender)">View</button></td></tr>
+                                    }
+                                    </tbody>
+                                </table></div>
+                            }
+                            <button type="button" class="tm-text-button mt-3" @onclick='() => SetView("Senders")'>View all senders</button>
+                        </section>
+                        <section class="tm-panel">
+                            <div class="tm-panel-heading"><h2>Cleanup suggestions</h2></div>
+                            @if (suggestions.Count == 0)
+                            {
+                                <p class="tm-empty">No cleanup suggestions found.</p>
+                            }
+                            @foreach (var item in suggestions.Take(4))
+                            {
+                                <div class="tm-suggestion-item">
+                                    <span class="tm-suggestion-icon"><TmIcon Name="bulb" /></span>
+                                    <div class="tm-suggestion-text"><strong>@item.Title</strong><small>@item.Explanation</small></div>
+                                    <strong class="small">@item.MessageCount.ToString("N0")</strong>
+                                    <span class="tm-risk tm-risk-@item.RiskLevel.ToString().ToLowerInvariant()">@item.RiskLevel</span>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => PreviewSuggestion(item)">Preview</button>
+                                </div>
+                            }
+                            <button type="button" class="tm-text-button mt-3" @onclick='() => SetView("Suggestions")'>View all suggestions</button>
+                        </section>
+                    </div>
+                    @if (previewSuggestion is not null)
                     {
-                        <p class="text-muted">No cleanup suggestions yet.</p>
+                        <section class="tm-panel mt-3">
+                            <h2>Preview: @previewSuggestion.Title</h2>
+                            <div class="tm-preview-meta"><div class="tm-chip-row"><span class="tm-chip">Suggestion</span><span class="tm-chip">@previewSuggestion.RiskLevel risk</span></div><span class="small">@previewSuggestion.MessageCount.ToString("N0") matching emails</span><button type="button" class="tm-text-button" @onclick="() => ReviewSuggestion(previewSuggestion)">View all</button></div>
+                            <div class="tm-table-scroll"><table class="tm-table"><thead><tr><th>From</th><th>Subject</th><th>Received</th><th>Size estimate</th></tr></thead>
+                            <tbody>
+                                @foreach (var message in previewRows)
+                                {
+                                    <tr><td><strong>@message.FromName</strong><small>@message.FromEmail</small></td><td>@message.Subject</td><td class="tm-col-date">@Date(message.ReceivedAt)</td><td>@Size(message.SizeEstimate)</td></tr>
+                                }
+                            </tbody></table></div>
+                            <button type="button" class="tm-text-button mt-3" @onclick="() => ReviewSuggestion(previewSuggestion)">Review matching emails</button>
+                        </section>
                     }
-                    @foreach (var suggestion in suggestions.Take(6))
+                    @if (stats.TopDomains.Count > 0)
                     {
-                        <div class="border-bottom pb-2 mb-2">
-                            <strong>@suggestion.Title</strong> <span class="badge text-bg-secondary">@suggestion.RiskLevel</span>
-                            <div>@suggestion.Explanation</div>
-                            <small>@suggestion.MessageCount messages · Suggested action: @suggestion.SuggestedAction</small>
-                            <div><button type="button" class="btn btn-sm btn-outline-primary mt-1" @onclick="() => ReviewSuggestion(suggestion)">Review these messages</button></div>
+                        <section class="tm-panel mt-3"><h2>Top domains</h2><div class="tm-domain-chips">
+                            @foreach (var domain in stats.TopDomains.Take(8))
+                            {
+                                <button type="button" class="tm-domain-chip" @onclick="() => ReviewDomain(domain)">@domain.Domain <span>@domain.TotalCount.ToString("N0")</span></button>
+                            }
+                        </div></section>
+                    }
+                }
+                else if (view == "Suggestions")
+                {
+                    <section class="tm-summary-banner">
+                        <span class="tm-suggestion-icon"><TmIcon Name="bulb" /></span>
+                        <div><strong>@suggestions.Count cleanup opportunities found</strong><p class="tm-subtitle">Review matching messages before choosing an action.</p></div>
+                        <div class="tm-summary-count"><strong>@suggestedUniqueCount.ToString("N0")</strong><span>Unique emails</span></div>
+                        <div class="tm-summary-count"><strong>@Share(suggestedUniqueCount)</strong><span>Of mailbox</span></div>
+                    </section>
+                    @if (suggestions.Count == 0)
+                    {
+                        <div class="tm-panel tm-empty">There are no cleanup suggestions for this scan.</div>
+                    }
+                    @foreach (var item in suggestions)
+                    {
+                        <div class="tm-suggestion-item tm-suggestion-full">
+                            <span class="tm-suggestion-icon"><TmIcon Name="bulb" /></span>
+                            <div><strong>@item.Title</strong><div class="tm-chip-row mt-2"><span class="tm-chip">@item.SuggestedAction</span></div></div>
+                            <div class="tm-suggestion-reason small text-muted">@item.Explanation</div>
+                            <div><strong>@item.MessageCount.ToString("N0")</strong><small class="d-block text-muted">@Share(item.MessageCount)</small></div>
+                            <span class="tm-risk tm-risk-@item.RiskLevel.ToString().ToLowerInvariant()">@item.RiskLevel</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ReviewSuggestion(item)">Preview</button>
                         </div>
                     }
-                </div>
-            </div>
-        </div>
-        <div class="col-lg-6">
-            <div class="card h-100">
-                <div class="card-header">Top domains</div>
-                <div class="card-body">
-                    @foreach (var domain in stats.TopDomains.Take(10))
+                }
+                else if (view == "Senders")
+                {
+                    <section class="tm-panel">
+                        <div class="tm-panel-heading"><div><h2>All senders</h2><p>Grouped by exact email address.</p></div><button type="button" class="btn btn-outline-primary btn-sm" @onclick='() => OpenResults()'>All messages</button></div>
+                        <label for="tm-search-senders" class="form-label">Search senders</label>
+                        <input id="tm-search-senders" class="form-control mb-3" placeholder="Name or email address" @bind="senderQuery" @bind:event="oninput" @bind:after="ResetSenderPage" />
+                        <div class="tm-table-scroll"><table class="tm-table"><thead><tr><th>Sender</th><th>Emails</th><th>Unread</th><th>Attachments</th><th>Newest mail</th><th></th></tr></thead><tbody>
+                            @foreach (var sender in FilteredSenders.Skip(senderPage * 25).Take(25))
+                            {
+                                <tr><td><div class="tm-sender-cell"><span class="tm-sender-avatar">@Initial(sender.SenderName, sender.SenderEmail)</span><div><strong>@SenderName(sender)</strong><small>@sender.SenderEmail</small></div></div></td><td>@sender.TotalCount</td><td>@sender.UnreadCount</td><td>@sender.AttachmentCount</td><td>@Date(sender.NewestMessageDate)</td><td><button class="btn btn-outline-primary btn-sm" type="button" @onclick="() => ReviewSender(sender)">View messages</button></td></tr>
+                            }
+                        </tbody></table></div>
+                        @if (!FilteredSenders.Any()) { <p class="tm-empty">No matching senders.</p> }
+                        <div class="tm-pagination"><span>@FilteredSenders.Count senders</span><button class="btn btn-outline-secondary btn-sm" disabled="@(senderPage == 0)" @onclick="() => senderPage--">Previous</button><span class="tm-page-index">@(senderPage + 1)</span><button class="btn btn-outline-secondary btn-sm" disabled="@((senderPage + 1) * 25 >= FilteredSenders.Count)" @onclick="() => senderPage++">Next</button></div>
+                    </section>
+                }
+                else if (view == "Actions")
+                {
+                    @if (lastReport is null)
                     {
-                        <div class="d-flex justify-content-between"><span>@domain.Domain</span><span>@domain.TotalCount</span></div>
+                        <div class="tm-panel"><h2>No actions in this session yet</h2><p>Choose messages in Results, then review an action before confirming it.</p><button class="btn btn-primary" type="button" @onclick='() => OpenResults()'>Review messages</button></div>
                     }
-                </div>
-            </div>
-        </div>
-    </div>
+                    else
+                    {
+                        var report = lastReport;
+                        var result = report.Result;
+                        <section class="tm-panel tm-action-summary">
+                            <div><span class="tm-suggestion-icon"><TmIcon Name="check" /></span><h2>@ActionName(report.Action)</h2></div>
+                            <div class="tm-text-success"><strong>@result.TotalSucceeded.ToString("N0")</strong><span>Acknowledged</span></div>
+                            <div class="tm-text-danger"><strong>@result.TotalFailed.ToString("N0")</strong><span>Rejected</span></div>
+                            <div><strong>@result.TotalRequested.ToString("N0")</strong><span>Requested</span></div>
+                        </section>
+                        @if (result.TotalUnknown > 0)
+                        {
+                            <div class="alert alert-warning" role="alert">@result.TotalUnknown outcomes are uncertain. Check Gmail before retrying. Uncertain messages are not offered for retry.</div>
+                        }
+                        @if (result.CacheUpdateFailed)
+                        {
+                            <div class="alert alert-warning" role="alert">Gmail acknowledged changes, but the local cache update failed. Reconciliation is required.</div>
+                        }
+                        <div class="tm-two-column">
+                            <section class="tm-panel"><h2>Updated results</h2><p class="tm-hint">Latest locally stored mailbox statistics.</p><div class="tm-action-stats"><MailboxStatCards Stats="stats" /></div></section>
+                            <section class="tm-panel"><h2>Rejected messages (@result.TotalFailed)</h2>
+                                @if (result.TotalFailed == 0) { <p>No definitively rejected messages.</p> }
+                                else
+                                {
+                                    <div class="tm-table-scroll"><table class="tm-table"><thead><tr><th>Message ID</th><th>Outcome</th></tr></thead><tbody>
+                                        @foreach (var id in result.FailedMessageIds.Take(10)) { <tr><td>@id</td><td>Rejected by Gmail</td></tr> }
+                                    </tbody></table></div>
+                                    <p class="tm-hint mt-2">Showing up to 10 rejected messages. Gmail does not always provide a per-message reason.</p>
+                                }
+                                @if (result.ErrorMessages.Count > 0) { <ul class="small">@foreach (var error in result.ErrorMessages.Take(3)) { <li>@error</li> }</ul> }
+                                <div class="d-flex gap-2 flex-wrap mt-3"><button class="btn btn-primary" disabled="@(!report.CanRetry || !retryAvailable || busy)" @onclick="RetryRejected">Review rejected messages</button><button class="btn btn-outline-secondary" @onclick="ReturnToResults">Return to results</button></div>
+                            </section>
+                        </div>
+                        <section class="tm-panel tm-action-history">
+                            <h2>Action history</h2><p class="tm-hint">Actions reported during this open dashboard session.</p>
+                            <div class="tm-table-scroll"><table class="tm-table"><thead><tr><th>Time</th><th>Action</th><th>Result</th><th>Requested</th></tr></thead><tbody>
+                                @foreach (var entry in actionHistory)
+                                {
+                                    <tr><td>@entry.CompletedAt.ToLocalTime().ToString("dd MMM, HH:mm")</td><td>@ActionName(entry.Action)</td><td><span class="text-success">@entry.Result.TotalSucceeded acknowledged</span> · @entry.Result.TotalFailed rejected · @entry.Result.TotalUnknown uncertain</td><td>@entry.Result.TotalRequested</td></tr>
+                                }
+                            </tbody></table></div>
+                        </section>
+                    }
+                }
+                else if (view == "Settings")
+                {
+                    <section class="tm-panel"><h2>Mailbox connection</h2><p>Last successful scan: @(stats.RecentScanDate?.ToLocalTime().ToString("dd MMM yyyy, HH:mm") ?? "Not available")</p><button class="btn btn-outline-primary" @onclick="RequestRescan">Refresh mailbox metadata</button></section>
+                    <section class="tm-panel"><h2>Privacy &amp; data</h2><p>Tidy-Mail works from the application's metadata cache. Sender, subject, date, labels, read status and other metadata can contain personal information. Email bodies are not downloaded.</p><p>All Gmail write actions require a separate preview and confirmation.</p><a href="https://github.com/HarounMinhas/Tidy-Mail#readme" target="_blank" rel="noopener noreferrer">Read the project documentation</a></section>
+                }
 
-    <SenderOverview @key="suggestionVersion" InitialSelectedMessageIds="selectedSuggestionIds"
-        SuggestedSelectionTitle="selectedSuggestionTitle" OnMailboxChanged="RefreshDashboardAsync" />
-}
+                @if (hasOpenedResults)
+                {
+                    <div class="@(view == "Results" || view == "Sender details" ? "" : "tm-visually-hidden")">
+                        <SenderOverview @key="resultsVersion" @ref="resultsComponent" InitialSelectedMessageIds="reviewIds" SuggestedSelectionTitle="@reviewTitle" InitialSenderFilter="@reviewSenderEmail" InitialDomainFilter="@reviewDomain" SenderDetail="@(reviewSenderEmail is not null)" OnBackToSenders='() => SetView("Senders")' OnMailboxChanged="RefreshDashboardAsync" OnBusyChanged="SetBusy" OnActionFinished="OnActionFinished" WriteBlocked="requiresRescan" OnRefreshRequired="MarkRescanRequired" />
+                    </div>
+                }
+            </div>
+            <aside class="tm-screen-notes"><h2><TmIcon Name="info" /> @NotesTitle</h2><p>@NotesText</p><p>Suggestions are based on metadata, not the contents of emails.</p><div class="tm-notes-safety"><TmIcon Name="shield" /><span>Nothing is deleted automatically. You're always in control.</span></div></aside>
+        </div>
+    }
+</MailboxWorkspace>
 
 @code {
     [Parameter] public string UserId { get; set; } = "session";
+    [Parameter] public EventCallback OnRescanRequested { get; set; }
+    private string view = "Dashboard";
+    private bool busy;
+    private bool requiresRescan;
     private MailboxStats? stats;
     private IReadOnlyList<CleanupSuggestion> suggestions = Array.Empty<CleanupSuggestion>();
-    private IReadOnlyCollection<string> selectedSuggestionIds = Array.Empty<string>();
-    private string? selectedSuggestionTitle;
-    private int suggestionVersion;
-
-    private void ReviewSuggestion(CleanupSuggestion suggestion)
-    {
-        selectedSuggestionIds = suggestion.FilterCriteria.MessageIds;
-        selectedSuggestionTitle = suggestion.Title;
-        suggestionVersion++;
-    }
-
+    private IReadOnlyCollection<MailboxMetadata> metadata = Array.Empty<MailboxMetadata>();
+    private List<SenderStatsRow> allSenders = new();
+    private CleanupSuggestion? previewSuggestion;
+    private IReadOnlyList<MailboxMetadata> previewRows = Array.Empty<MailboxMetadata>();
+    private int suggestedUniqueCount;
+    private string senderQuery = "";
+    private int senderPage;
+    private IReadOnlyList<SenderStatsRow> FilteredSenders => allSenders.Where(s => s.SenderName.Contains(senderQuery, StringComparison.OrdinalIgnoreCase) || s.SenderEmail.Contains(senderQuery, StringComparison.OrdinalIgnoreCase)).ToList();
+    private bool hasOpenedResults;
+    private int resultsVersion;
+    private IReadOnlyCollection<string> reviewIds = Array.Empty<string>();
+    private string? reviewTitle, reviewSenderEmail, reviewDomain;
+    private SenderOverview? resultsComponent;
+    private MailboxActionReport? lastReport;
+    private readonly List<MailboxActionReport> actionHistory = new();
+    private bool retryAvailable;
+    private string NavigationSection => view == "Sender details" ? "Senders" : view;
+    private string PageTitle => view switch { "Dashboard" => "Mailbox overview", "Suggestions" => "Cleanup suggestions", "Results" => "Filtered results", "Sender details" => "Sender details", "Actions" => lastReport is null ? "Actions" : "Action completed", _ => view };
+    private string PageSubtitle => view switch {
+        "Dashboard" => "A simple overview of your mailbox based on metadata only.",
+        "Suggestions" => "Review high-impact cleanup opportunities found in your mailbox.",
+        "Senders" => "Explore who sends you the most email.",
+        "Results" => "Review emails that match your filters. Select and take action in bulk.",
+        "Sender details" => "Review emails from this exact sender before taking action.",
+        "Actions" => "Review the outcomes of your confirmed actions.",
+        _ => "Mailbox settings and privacy information."
+    };
+    private string NotesTitle => view == "Actions" ? "Understanding results" : view == "Suggestions" ? "Suggestions, not automatic" : "About this screen";
+    private string NotesText => view switch {
+        "Dashboard" => "See where your email volume comes from. Explore top senders or preview cleanup opportunities.",
+        "Suggestions" => "Suggestions may overlap and may include important emails. Review the exact matching messages.",
+        "Results" or "Sender details" => "Filters run against the local snapshot. Selection can span pages. Review your selection before confirming.",
+        "Actions" => "Acknowledged, rejected and uncertain outcomes are shown separately. Only reconciled, definitively rejected messages can be retried.",
+        _ => "Rescan when you need an updated snapshot. The application's cache stores metadata."
+    };
     protected override Task OnInitializedAsync() => RefreshDashboardAsync();
-
     private async Task RefreshDashboardAsync()
     {
         var scan = await MetadataStore.GetCurrentScanAsync(UserId, CancellationToken.None);
-        var metadata = await MetadataStore.GetMetadataAsync(UserId, CancellationToken.None);
+        metadata = await MetadataStore.GetMetadataAsync(UserId, CancellationToken.None);
         stats = StatsService.Build(metadata, scan?.CompletedAt);
         suggestions = SuggestionService.Generate(metadata);
+        suggestedUniqueCount = suggestions.SelectMany(s => s.FilterCriteria.MessageIds).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        allSenders = metadata.GroupBy(m => m.FromEmail, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new SenderStatsRow(g.First().FromName, g.Key, g.First().Domain, g.Count(), g.Count(m => m.IsRead), g.Count(m => !m.IsRead), g.Count(m => m.HasAttachment), g.Max(m => m.ReceivedAt), g.Min(m => m.ReceivedAt), null))
+            .OrderByDescending(s => s.TotalCount).ThenBy(s => s.SenderEmail, StringComparer.OrdinalIgnoreCase).ToList();
+        senderPage = Math.Min(senderPage, Math.Max(0, (FilteredSenders.Count - 1) / 25));
+        PreviewSuggestion(suggestions.FirstOrDefault(s => s.Title == previewSuggestion?.Title) ?? suggestions.FirstOrDefault());
     }
+    private void PreviewSuggestion(CleanupSuggestion? suggestion)
+    {
+        previewSuggestion = suggestion;
+        if (suggestion is null) { previewRows = Array.Empty<MailboxMetadata>(); return; }
+        var ids = suggestion.FilterCriteria.MessageIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        previewRows = metadata.Where(m => ids.Contains(m.MessageId)).OrderByDescending(m => m.ReceivedAt).Take(5).ToList();
+    }
+    private void ResetSenderPage() => senderPage = 0;
+    private void SetView(string section)
+    {
+        if (busy) return;
+        if (section == "Results" && !hasOpenedResults) { OpenResults(); return; }
+        if (section == "Results" && (reviewSenderEmail is not null || reviewIds.Count > 0 || reviewDomain is not null)) { OpenResults(); return; }
+        view = section;
+    }
+    private void OpenResults(string? sender = null, string? domain = null, IReadOnlyCollection<string>? ids = null, string? title = null)
+    {
+        if (busy) return;
+        reviewSenderEmail = sender;
+        reviewDomain = domain;
+        reviewIds = ids ?? Array.Empty<string>();
+        reviewTitle = title;
+        view = sender is null ? "Results" : "Sender details";
+        hasOpenedResults = true;
+        resultsVersion++;
+        retryAvailable = false;
+    }
+    private void ReviewSuggestion(CleanupSuggestion suggestion) => OpenResults(ids: suggestion.FilterCriteria.MessageIds, title: suggestion.Title);
+    private void ReviewSender(SenderStatsRow sender) => OpenResults(sender: sender.SenderEmail);
+    private void ReviewDomain(DomainStatsRow domain) => OpenResults(domain: domain.Domain);
+    private void SetBusy(bool value) => busy = value;
+    private void MarkRescanRequired() => requiresRescan = true;
+    private void OnActionFinished(MailboxActionReport report)
+    {
+        lastReport = report;
+        actionHistory.Insert(0, report);
+        if (actionHistory.Count > 30) actionHistory.RemoveAt(30);
+        retryAvailable = report.CanRetry;
+        view = "Actions";
+    }
+    private void ReturnToResults() => view = reviewSenderEmail is null ? "Results" : "Sender details";
+    private void RetryRejected()
+    {
+        if (!retryAvailable || busy || resultsComponent is null) return;
+        ReturnToResults();
+        resultsComponent.ReviewRejectedMessages();
+    }
+    private Task RequestRescan() => busy ? Task.CompletedTask : OnRescanRequested.InvokeAsync();
+    private string Share(int count) => stats is null || stats.TotalScannedMessages == 0 ? "0%" : $"{(double)count / stats.TotalScannedMessages:P1}";
+    private static string SenderName(SenderStatsRow sender) => string.IsNullOrWhiteSpace(sender.SenderName) ? sender.SenderEmail : sender.SenderName;
+    private static string Initial(string name, string email) { var value = string.IsNullOrWhiteSpace(name) ? email : name; return string.IsNullOrWhiteSpace(value) ? "?" : value.Trim()[0].ToString().ToUpperInvariant(); }
+    private static string Date(DateTimeOffset? date) => date?.ToLocalTime().ToString("dd MMM yyyy") ?? "Unknown";
+    private static string Size(long? bytes) => bytes is null ? "—" : bytes >= 1024 * 1024 ? $"{bytes / (1024d * 1024):0.0} MB" : $"{bytes / 1024d:0.#} KB";
+    private static string ActionName(MailBulkAction action) => action switch { MailBulkAction.Delete => "Move to Trash", MailBulkAction.Archive => "Archive emails", MailBulkAction.MarkRead => "Mark as read", MailBulkAction.MarkUnread => "Mark as unread", MailBulkAction.Move => "Move to label", MailBulkAction.AddLabel => "Add label", _ => action.ToString() };
 }
