@@ -47,6 +47,12 @@ Tidy Mail never fetches or stores Gmail message bodies. Gmail reads use message 
 
 The app does not display or persist full email contents. Message IDs are used only to apply Gmail write actions after explicit confirmation.
 
+## Sender logos
+
+Sender names and addresses remain the source of truth. Tidy Mail uses a small bundled catalog of brand icons, selected by exact, explicitly mapped sender domains (including a few known aliases). Unknown senders, personal email addresses and missing images fall back to stable, colored initials. No remote logo lookup, DNS request, tracking pixel, extra Gmail scope or additional Gmail metadata request is used. Logos are decorative, not authentication or BIMI verification.
+
+The development-only dummy mailbox includes a synthetic GitHub sender to exercise the local logo UI. No messages are sent to that address. See [sender logo sources and maintenance](docs/SENDER_LOGOS.md).
+
 ## OAuth and Gmail scopes
 
 Configure Google OAuth credentials with a redirect URI such as:

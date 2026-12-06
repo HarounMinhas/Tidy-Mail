@@ -33,13 +33,18 @@ async function scanDemo(page, who) {
   await expect(page.getByRole('heading', { name: 'Mailbox overview', exact: true })).toBeVisible();
   await expect(page.locator('.tm-stat-card').first()).toContainText('48');
 
-  const css = await page.request.get('/css/site.css?v=mockup-v3');
+  const css = await page.request.get('/css/site.css?v=mockup-v4-avatars');
   expect(css.ok()).toBe(true);
   expect(await css.text()).toContain('.tm-shell');
   await expect(page.locator('.tm-shell')).toHaveCSS('display', 'grid');
   await expect(page.locator('.tm-stats-grid').first()).toHaveCSS('display', 'grid');
   await expect(page.getByRole('navigation', { name: 'Workspace sections' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Rescan mailbox' })).toBeVisible();
+  // Brand and initials branches both render from the same existing metadata.
+  const logo = page.locator('.tm-sender-avatar img[src="images/senders/github.svg"]').first();
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await expect(page.locator('.tm-avatar-initials').first()).toBeVisible();
   await capture(page, 'dashboard-' + who.toLowerCase());
 }
 
@@ -56,6 +61,19 @@ test('mockup screens and safe Gmail actions with isolated synthetic accounts', a
     await expect(alice.locator('.tm-suggestion-full').first()).toBeVisible();
     await capture(alice, 'suggestions');
 
+    await nav(alice, 'Senders').click();
+    const github = alice.locator('tr').filter({ hasText: 'notifications@github.com' });
+    await expect(github.locator('.tm-avatar-brand img')).toBeVisible();
+    await github.getByRole('button', { name: 'View messages' }).click();
+    await expect(alice.locator('.tm-sender-heading img[src="images/senders/github.svg"]')).toBeVisible();
+    await capture(alice, 'sender-logo');
+    // Simulate an unavailable local asset in a fresh component and check its fallback.
+    await alice.route('**/images/senders/github.svg', route => route.abort());
+    await nav(alice, 'Results').click();
+    await expect(alice.locator('.tm-results-table tbody tr').first()).toBeVisible();
+    await expect(alice.locator('.tm-results-table tbody tr').filter({ hasText: 'notifications@github.com' }).first().locator('.tm-avatar-initials')).toBeVisible();
+    await alice.unroute('**/images/senders/github.svg');
+    await nav(alice, 'Dashboard').click();
     await nav(alice, 'Results').click();
     await expect(alice.getByRole('heading', { name: 'Filtered results' })).toBeVisible();
     await expect(alice.locator('.tm-results-table tbody tr').first()).toBeVisible();
