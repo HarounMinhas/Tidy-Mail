@@ -61,7 +61,7 @@ public sealed class DemoMailboxStore
             ("alerts@bank.example.test", "Bank Alerts", "Account notification"),
             ("team@work.example.test", "Project Team", "Project update"),
             ("photos@friends.example.test", "Family Photos", "Photos from the weekend"),
-            ("offers@travel.example.test", "Travel Offers", "Holiday promotion")
+            ("notifications@github.com", "GitHub (demo)", "Synthetic repository notification")
         };
 
         mailbox.Labels["INBOX"] = new GmailLabel("INBOX", "Inbox", true);

@@ -1,0 +1,33 @@
+@using MailboxCleaner.Web.Application.Services
+
+<span class="tm-sender-avatar tm-avatar-@avatar.PaletteIndex @(ShowLogo ? "tm-avatar-brand" : "tm-avatar-initials")"
+      aria-hidden="true" title="@(ShowLogo ? "Domain-based brand logo (not sender verification)" : null)">
+    @if (ShowLogo)
+    {
+        <img @key="avatar.LogoPath" src="@avatar.LogoPath" alt="@avatar.Initials" loading="lazy"
+             decoding="async" draggable="false" @onerror="UseFallback" />
+    }
+    else
+    {
+        <span>@avatar.Initials</span>
+    }
+</span>
+
+@code {
+    [Parameter] public string? SenderEmail { get; set; }
+    [Parameter] public string? SenderName { get; set; }
+
+    private SenderAvatarInfo avatar = SenderLogoService.Resolve(null, null);
+    private string? failedPath;
+    private bool ShowLogo => avatar.LogoPath is not null && avatar.LogoPath != failedPath;
+
+    protected override void OnParametersSet()
+    {
+        var resolved = SenderLogoService.Resolve(SenderEmail, SenderName);
+        if (resolved.LogoPath != avatar.LogoPath)
+            failedPath = null;
+        avatar = resolved;
+    }
+
+    private void UseFallback() => failedPath = avatar.LogoPath;
+}

@@ -36,7 +36,7 @@
                                     <tbody>
                                     @foreach (var sender in stats.TopSenders.Take(5))
                                     {
-                                        <tr><td><div class="tm-sender-cell"><span class="tm-sender-avatar">@Initial(sender.SenderName, sender.SenderEmail)</span><div><strong>@SenderName(sender)</strong><small>@sender.SenderEmail</small></div></div></td><td>@sender.TotalCount.ToString("N0")</td><td>@sender.UnreadCount.ToString("N0")</td><td class="tm-col-date">@Date(sender.NewestMessageDate)</td><td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ReviewSender(sender)">View</button></td></tr>
+                                        <tr><td><div class="tm-sender-cell"><SenderAvatar SenderEmail="@sender.SenderEmail" SenderName="@sender.SenderName" /><div><strong>@SenderName(sender)</strong><small>@sender.SenderEmail</small></div></div></td><td>@sender.TotalCount.ToString("N0")</td><td>@sender.UnreadCount.ToString("N0")</td><td class="tm-col-date">@Date(sender.NewestMessageDate)</td><td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ReviewSender(sender)">View</button></td></tr>
                                     }
                                     </tbody>
                                 </table></div>
@@ -71,7 +71,7 @@
                             <tbody>
                                 @foreach (var message in previewRows)
                                 {
-                                    <tr><td><strong>@message.FromName</strong><small>@message.FromEmail</small></td><td>@message.Subject</td><td class="tm-col-date">@Date(message.ReceivedAt)</td><td>@Size(message.SizeEstimate)</td></tr>
+                                    <tr><td><div class="tm-sender-cell"><SenderAvatar SenderEmail="@message.FromEmail" SenderName="@message.FromName" /><div><strong>@message.FromName</strong><small>@message.FromEmail</small></div></div></td><td>@message.Subject</td><td class="tm-col-date">@Date(message.ReceivedAt)</td><td>@Size(message.SizeEstimate)</td></tr>
                                 }
                             </tbody></table></div>
                             <button type="button" class="tm-text-button mt-3" @onclick="() => ReviewSuggestion(previewSuggestion)">Review matching emails</button>
@@ -120,7 +120,7 @@
                         <div class="tm-table-scroll"><table class="tm-table"><thead><tr><th>Sender</th><th>Emails</th><th>Unread</th><th>Attachments</th><th>Newest mail</th><th></th></tr></thead><tbody>
                             @foreach (var sender in FilteredSenders.Skip(senderPage * 25).Take(25))
                             {
-                                <tr><td><div class="tm-sender-cell"><span class="tm-sender-avatar">@Initial(sender.SenderName, sender.SenderEmail)</span><div><strong>@SenderName(sender)</strong><small>@sender.SenderEmail</small></div></div></td><td>@sender.TotalCount</td><td>@sender.UnreadCount</td><td>@sender.AttachmentCount</td><td>@Date(sender.NewestMessageDate)</td><td><button class="btn btn-outline-primary btn-sm" type="button" @onclick="() => ReviewSender(sender)">View messages</button></td></tr>
+                                <tr><td><div class="tm-sender-cell"><SenderAvatar SenderEmail="@sender.SenderEmail" SenderName="@sender.SenderName" /><div><strong>@SenderName(sender)</strong><small>@sender.SenderEmail</small></div></div></td><td>@sender.TotalCount</td><td>@sender.UnreadCount</td><td>@sender.AttachmentCount</td><td>@Date(sender.NewestMessageDate)</td><td><button class="btn btn-outline-primary btn-sm" type="button" @onclick="() => ReviewSender(sender)">View messages</button></td></tr>
                             }
                         </tbody></table></div>
                         @if (!FilteredSenders.Any()) { <p class="tm-empty">No matching senders.</p> }
@@ -180,7 +180,7 @@
                 else if (view == "Settings")
                 {
                     <section class="tm-panel"><h2>Mailbox connection</h2><p>Last successful scan: @(stats.RecentScanDate?.ToLocalTime().ToString("dd MMM yyyy, HH:mm") ?? "Not available")</p><button class="btn btn-outline-primary" @onclick="RequestRescan">Refresh mailbox metadata</button></section>
-                    <section class="tm-panel"><h2>Privacy &amp; data</h2><p>Tidy-Mail works from the application's metadata cache. Sender, subject, date, labels, read status and other metadata can contain personal information. Email bodies are not downloaded.</p><p>All Gmail write actions require a separate preview and confirmation.</p><a href="https://github.com/HarounMinhas/Tidy-Mail#readme" target="_blank" rel="noopener noreferrer">Read the project documentation</a></section>
+                    <section class="tm-panel"><h2>Privacy &amp; data</h2><p>Tidy-Mail works from the application's metadata cache. Sender, subject, date, labels, read status and other metadata can contain personal information. Email bodies are not downloaded.</p><p>Sender logos are local, domain-based illustrations. They do not authenticate the sender or indicate a trustworthy email.</p><p>All Gmail write actions require a separate preview and confirmation.</p><a href="https://github.com/HarounMinhas/Tidy-Mail#readme" target="_blank" rel="noopener noreferrer">Read the project documentation</a></section>
                 }
 
                 @if (hasOpenedResults)
@@ -302,7 +302,6 @@
     private Task RequestRescan() => busy ? Task.CompletedTask : OnRescanRequested.InvokeAsync();
     private string Share(int count) => stats is null || stats.TotalScannedMessages == 0 ? "0%" : $"{(double)count / stats.TotalScannedMessages:P1}";
     private static string SenderName(SenderStatsRow sender) => string.IsNullOrWhiteSpace(sender.SenderName) ? sender.SenderEmail : sender.SenderName;
-    private static string Initial(string name, string email) { var value = string.IsNullOrWhiteSpace(name) ? email : name; return string.IsNullOrWhiteSpace(value) ? "?" : value.Trim()[0].ToString().ToUpperInvariant(); }
     private static string Date(DateTimeOffset? date) => date?.ToLocalTime().ToString("dd MMM yyyy") ?? "Unknown";
     private static string Size(long? bytes) => bytes is null ? "—" : bytes >= 1024 * 1024 ? $"{bytes / (1024d * 1024):0.0} MB" : $"{bytes / 1024d:0.#} KB";
     private static string ActionName(MailBulkAction action) => action switch { MailBulkAction.Delete => "Move to Trash", MailBulkAction.Archive => "Archive emails", MailBulkAction.MarkRead => "Mark as read", MailBulkAction.MarkUnread => "Mark as unread", MailBulkAction.Move => "Move to label", MailBulkAction.AddLabel => "Add label", _ => action.ToString() };

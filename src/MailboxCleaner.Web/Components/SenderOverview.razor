@@ -7,7 +7,7 @@
     @if (SenderDetail)
     {
         <button type="button" class="tm-text-button mb-3" @onclick="OnBackToSenders">← Back to senders</button>
-        <div class="tm-sender-heading"><span class="tm-sender-avatar">@Initial(SenderName)</span><div><h2>Sender details: @SenderName</h2><p class="tm-subtitle">@InitialSenderFilter</p></div></div>
+        <div class="tm-sender-heading"><SenderAvatar SenderEmail="@InitialSenderFilter" SenderName="@SenderName" /><div><h2>Sender details: @SenderName</h2><p class="tm-subtitle">@InitialSenderFilter</p></div></div>
         @if (!isLoading)
         {
             <div class="tm-stats-grid tm-sender-stats">
@@ -106,7 +106,7 @@
                             <td><input type="checkbox" aria-label="@("Select " + message.Subject)" checked="@engine.SelectedMessageIds.Contains(message.Id)" disabled="@actionInProgress" @onchange="args => ToggleMessage(message.Id, args)" /></td>
                             @if (!SenderDetail)
                             {
-                                <td><div class="tm-sender-cell"><span class="tm-sender-avatar">@Initial(message.SenderName)</span><div><strong>@message.SenderName</strong><small>@message.SenderEmail</small></div></div></td>
+                                <td><div class="tm-sender-cell"><SenderAvatar SenderEmail="@message.SenderEmail" SenderName="@message.SenderName" /><div><strong>@message.SenderName</strong><small>@message.SenderEmail</small></div></div></td>
                             }
                             <td class="tm-col-subject">@message.Subject @if (message.HasAttachment) { <TmIcon Name="attachment" /> }</td>
                             <td class="tm-col-date">@Date(message.ReceivedAt)<small>@message.ReceivedAt?.ToLocalTime().ToString("HH:mm")</small></td>
@@ -143,7 +143,7 @@
             <div class="tm-dialog-action-description"><span class="tm-suggestion-icon"><TmIcon Name="@ActionIcon(pendingAction.Value)" /></span><div><strong>@ActionName(pendingAction.Value)</strong><p class="tm-hint">@ActionDescription(pendingAction.Value)</p></div></div>
             <div class="tm-dialog-summary">
                 <div><span>Affected emails</span><strong class="tm-preview-number">@previewMessages.Count.ToString("N0")</strong><span>Selected messages</span></div>
-                <div><strong>Top affected senders</strong>@foreach (var sender in previewSenders) { <div class="tm-preview-sender"><span>@sender.Email</span><b>@sender.Count.ToString("N0")</b></div> }</div>
+                <div><strong>Top affected senders</strong>@foreach (var sender in previewSenders) { <div class="tm-preview-sender"><div class="tm-sender-cell"><SenderAvatar SenderEmail="@sender.Email" /><span>@sender.Email</span></div><b>@sender.Count.ToString("N0")</b></div> }</div>
                 <div><strong>Filters applied</strong>
                     @if (previewFilters.Count == 0) { <span>No active filters</span> }
                     @foreach (var filter in previewFilters) { <div class="small">@filter</div> }
@@ -175,7 +175,7 @@
             <div class="tm-table-scroll"><table class="tm-table"><thead><tr><th>From</th><th>Subject</th><th>Received</th><th>Size estimate</th></tr></thead><tbody>
                 @foreach (var message in previewMessages.Take(5))
                 {
-                    <tr><td><strong>@message.SenderName</strong><small>@message.SenderEmail</small></td><td>@message.Subject</td><td>@Date(message.ReceivedAt)</td><td>@Size(message.SizeEstimate)</td></tr>
+                    <tr><td><div class="tm-sender-cell"><SenderAvatar SenderEmail="@message.SenderEmail" SenderName="@message.SenderName" /><div><strong>@message.SenderName</strong><small>@message.SenderEmail</small></div></div></td><td>@message.Subject</td><td>@Date(message.ReceivedAt)</td><td>@Size(message.SizeEstimate)</td></tr>
                 }
             </tbody></table></div>
             <div class="alert alert-warning mt-3"><TmIcon Name="info" /> Nothing will happen until you confirm.</div>
@@ -461,7 +461,6 @@
         var custom = existingLabels.Where(l => !l.IsSystemLabel && message.LabelIds?.Contains(l.Id, StringComparer.OrdinalIgnoreCase) == true).Select(l => l.Name);
         return new[] { message.Folder }.Concat(custom).Where(l => !string.IsNullOrWhiteSpace(l)).Distinct(StringComparer.OrdinalIgnoreCase);
     }
-    private static string Initial(string? name) => string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[0].ToString().ToUpperInvariant();
     private static string Date(DateTimeOffset? date) => date?.ToLocalTime().ToString("dd MMM yyyy") ?? "Unknown";
     private static string Size(long? bytes) => bytes is null ? "—" : bytes >= 1024 * 1024 ? $"{bytes / (1024d * 1024):0.0} MB" : $"{bytes / 1024d:0.#} KB";
     private static string ActionName(MailBulkAction action) => action switch { MailBulkAction.Delete => "Move to Trash", MailBulkAction.Archive => "Archive selected emails", MailBulkAction.MarkRead => "Mark as read", MailBulkAction.MarkUnread => "Mark as unread", MailBulkAction.Move => "Move to label", MailBulkAction.AddLabel => "Add label (keep existing)", _ => action.ToString() };
